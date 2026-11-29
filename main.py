@@ -107,23 +107,18 @@ def main() -> None:
     remember: dict[str, object] = {}
     if any(
         key in os.environ
-        for key in (
-            "DANEEL_LANG",
-            "DANEEL_REPLY",
-            "DANEEL_THEME",
-            "DANEEL_MODEL",
-            "DANEEL_THINK",
-            "DANEEL_ROUTER",
-        )
+        for key in ("DANEEL_LANG", "DANEEL_REPLY", "DANEEL_THEME")
     ):
         remember = {
             "ui_language": settings.ui_language,
             "reply_language": settings.reply_language,
             "theme": settings.theme,
-            "model": settings.model,
-            "think": settings.think,
-            "auto_route": settings.auto_route,
         }
+    if any(
+        key in os.environ
+        for key in ("DANEEL_MODEL", "DANEEL_THINK", "DANEEL_ROUTER")
+    ):
+        remember.update(settings.model_mode.to_dict())
     if args.lang:
         settings = settings.with_overrides(ui_language=resolve_ui_language(args.lang))
         remember["ui_language"] = settings.ui_language
@@ -137,13 +132,12 @@ def main() -> None:
         remember["theme"] = settings.theme
     if args.model:
         settings = settings.with_overrides(model=args.model)
-        remember["model"] = settings.model
     if args.think:
         settings = settings.with_overrides(think=args.think == "on")
-        remember["think"] = settings.think
     if args.router:
         settings = settings.with_overrides(auto_route=args.router == "auto")
-        remember["auto_route"] = settings.auto_route
+    if any((args.model, args.think, args.router)):
+        remember.update(settings.model_mode.to_dict())
     if remember:
         preferences.update(**remember)
 
@@ -173,8 +167,7 @@ def main() -> None:
             store=store,
             preferences=preferences,
             workspace=settings.workspace,
-            think=settings.think,
-            auto_route=settings.auto_route,
+            model_mode=settings.model_mode,
         ).run()
 
 

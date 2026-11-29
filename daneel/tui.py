@@ -22,7 +22,7 @@ from textual.widgets._option_list import Option
 
 from .clipboard import read_text
 from .commands import COMMANDS, Command, MenuEntry, command_named, matching_commands
-from .config import DEFAULT_AUTO_ROUTE, DEFAULT_THINK, PreferencesStore
+from .config import ModelMode, PreferencesStore
 from .confirmation import install_confirmation, render_arguments
 from .core import Conversation, Message as ChatMessage, OllamaError
 from .router import ModelRouter
@@ -288,8 +288,7 @@ class DaneelApp(App[None]):
         store: SessionStore | None = None,
         preferences: PreferencesStore | None = None,
         workspace: Path | None = None,
-        think: bool = DEFAULT_THINK,
-        auto_route: bool = DEFAULT_AUTO_ROUTE,
+        model_mode: ModelMode | None = None,
     ) -> None:
         super().__init__()
         self.conversation = conversation
@@ -299,8 +298,9 @@ class DaneelApp(App[None]):
         self.store = store or SessionStore(":memory:")
         self.preferences = preferences
         self.workspace = workspace or Path.cwd()
-        self.think = think
-        self.auto_route = auto_route
+        self.model_mode = model_mode or ModelMode(
+            model=self.conversation.client.model
+        )
         self.router = ModelRouter()
         self._model_choices: list[MenuEntry] | None = None
         self.current_session_id: int | None = None
@@ -317,6 +317,16 @@ class DaneelApp(App[None]):
         self._thinking_widget: Static | None = None
         self._thinking_frame = 0
         self._follow_output = True
+
+    @property
+    def think(self) -> bool:
+        """Current reasoning mode."""
+        return self.model_mode.think
+
+    @property
+    def auto_route(self) -> bool:
+        """Current automatic routing mode."""
+        return self.model_mode.auto_route
 
     def compose(self) -> ComposeResult:
         """Build the initial widget tree."""
@@ -388,7 +398,7 @@ class DaneelApp(App[None]):
                     model=self.conversation.client.model,
                     route=t(
                         self.lang,
-                        "router_auto" if self.auto_route else "router_manual",
+                        "router_auto" if self.model_mode.auto_route else "router_manual",
                     ),
                 )
             )
@@ -820,7 +830,9 @@ class DaneelApp(App[None]):
                 self._toast(t(self.lang, "usage_model"), severity="warning")
             else:
                 self.conversation.client.model = argument
-                self.auto_route = False
+                self.model_mode = self.model_mode.with_overrides(
+                    model=argument, auto_route=False
+                )
                 self._remember(model=argument, auto_route=False)
                 self._render_status()
                 self._toast(t(self.lang, "model_changed", model=argument))
@@ -829,7 +841,7 @@ class DaneelApp(App[None]):
             if enabled is None:
                 self._toast(t(self.lang, "usage_think"), severity="warning")
             else:
-                self.think = enabled
+                self.model_mode = self.model_mode.with_overrides(think=enabled)
                 self.conversation.client.think = enabled
                 self._remember(think=enabled)
                 mode_key = "think_on" if enabled else "think_off"
@@ -841,7 +853,7 @@ class DaneelApp(App[None]):
             if enabled is None:
                 self._toast(t(self.lang, "usage_router"), severity="warning")
             else:
-                self.auto_route = enabled
+                self.model_mode = self.model_mode.with_overrides(auto_route=enabled)
                 self._remember(auto_route=enabled)
                 mode_key = "router_auto" if enabled else "router_manual"
                 self._toast(
@@ -921,7 +933,7 @@ class DaneelApp(App[None]):
 
     async def send(self, text: str) -> None:
         """Send a message and render the streaming answer."""
-        if self.auto_route:
+        if self.model_mode.auto_route:
             model = self.router.choose(text)
         elif self.router.requires_tools(text):
             model = self.router.heavy_model

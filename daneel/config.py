@@ -83,15 +83,91 @@ def resolve_router_mode(value: str | None, default: bool = DEFAULT_AUTO_ROUTE) -
 
 
 @dataclass(slots=True)
+class ModelMode:
+    """Model choice, reasoning, and routing that change together."""
+
+    model: str = field(default_factory=lambda: DEFAULT_MODEL)
+    think: bool = field(default_factory=lambda: DEFAULT_THINK)
+    auto_route: bool = field(default_factory=lambda: DEFAULT_AUTO_ROUTE)
+
+    @classmethod
+    def from_dict(cls, data: object) -> ModelMode:
+        """Build a model mode from stored JSON, ignoring unknown values."""
+        if not isinstance(data, dict):
+            return cls()
+        model = data.get("model")
+        return cls(
+            model=(
+                model.strip()
+                if isinstance(model, str) and model.strip()
+                else DEFAULT_MODEL
+            ),
+            think=_as_bool(data.get("think"), DEFAULT_THINK),
+            auto_route=_as_bool(data.get("auto_route"), DEFAULT_AUTO_ROUTE),
+        )
+
+    def to_dict(self) -> dict[str, object]:
+        """Return a JSON-serializable representation."""
+        return {
+            "model": self.model,
+            "think": self.think,
+            "auto_route": self.auto_route,
+        }
+
+    def with_environment(self, environ: Mapping[str, str]) -> ModelMode:
+        """Apply explicitly set model variables over stored values."""
+        model = environ.get("DANEEL_MODEL")
+        return ModelMode(
+            model=model.strip() if model and model.strip() else self.model,
+            think=(
+                _as_bool(environ.get("DANEEL_THINK"), DEFAULT_THINK)
+                if "DANEEL_THINK" in environ
+                else self.think
+            ),
+            auto_route=(
+                resolve_router_mode(environ.get("DANEEL_ROUTER"))
+                if "DANEEL_ROUTER" in environ
+                else self.auto_route
+            ),
+        )
+
+    def with_overrides(
+        self,
+        model: str | None = None,
+        think: bool | None = None,
+        auto_route: bool | None = None,
+    ) -> ModelMode:
+        """Apply CLI or interface values over stored values."""
+        return ModelMode(
+            model=model.strip() if model and model.strip() else self.model,
+            think=self.think if think is None else think,
+            auto_route=self.auto_route if auto_route is None else auto_route,
+        )
+
+
+@dataclass(slots=True)
 class Preferences:
     """User preferences changed from the interface and kept between runs."""
 
     ui_language: UILanguage = "en"
     reply_language: ReplyLanguage = "auto"
     theme: str = DEFAULT_THEME
-    model: str = DEFAULT_MODEL
-    think: bool = DEFAULT_THINK
-    auto_route: bool = DEFAULT_AUTO_ROUTE
+    model_mode: ModelMode = field(default_factory=ModelMode)
+
+    @property
+    def model(self) -> str:
+        """Selected Ollama model."""
+        return self.model_mode.model
+
+    @property
+    def think(self) -> bool:
+        """Reasoning mode."""
+        return self.model_mode.think
+
+    @property
+    def auto_route(self) -> bool:
+        """Automatic model routing mode."""
+        return self.model_mode.auto_route
 
     @classmethod
     def from_dict(cls, data: object) -> Preferences:
@@ -101,16 +177,13 @@ class Preferences:
         ui = data.get("ui_language")
         reply = data.get("reply_language")
         theme = data.get("theme")
-        model = data.get("model")
         return cls(
             ui_language=resolve_ui_language(ui if isinstance(ui, str) else None),
             reply_language=resolve_reply_language(
                 reply if isinstance(reply, str) else None
             ),
             theme=resolve_theme(theme if isinstance(theme, str) else None),
-            model=model.strip() if isinstance(model, str) and model.strip() else DEFAULT_MODEL,
-            think=_as_bool(data.get("think"), DEFAULT_THINK),
-            auto_route=_as_bool(data.get("auto_route"), DEFAULT_AUTO_ROUTE),
+            model_mode=ModelMode.from_dict(data),
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -119,14 +192,11 @@ class Preferences:
             "ui_language": self.ui_language,
             "reply_language": self.reply_language,
             "theme": self.theme,
-            "model": self.model,
-            "think": self.think,
-            "auto_route": self.auto_route,
+            **self.model_mode.to_dict(),
         }
 
     def with_environment(self, environ: Mapping[str, str]) -> Preferences:
         """Apply explicitly set environment variables over stored values."""
-        model = environ.get("DANEEL_MODEL")
         return Preferences(
             ui_language=(
                 resolve_ui_language(environ.get("DANEEL_LANG"))
@@ -143,17 +213,7 @@ class Preferences:
                 if "DANEEL_THEME" in environ
                 else self.theme
             ),
-            model=model.strip() if model and model.strip() else self.model,
-            think=(
-                _as_bool(environ.get("DANEEL_THINK"), DEFAULT_THINK)
-                if "DANEEL_THINK" in environ
-                else self.think
-            ),
-            auto_route=(
-                resolve_router_mode(environ.get("DANEEL_ROUTER"))
-                if "DANEEL_ROUTER" in environ
-                else self.auto_route
-            ),
+            model_mode=self.model_mode.with_environment(environ),
         )
 
     def with_overrides(
@@ -170,9 +230,7 @@ class Preferences:
             ui_language=ui_language or self.ui_language,
             reply_language=reply_language or self.reply_language,
             theme=resolve_theme(theme, self.theme) if theme else self.theme,
-            model=model.strip() if model and model.strip() else self.model,
-            think=self.think if think is None else think,
-            auto_route=self.auto_route if auto_route is None else auto_route,
+            model_mode=self.model_mode.with_overrides(model, think, auto_route),
         )
 
 
@@ -214,19 +272,32 @@ class Settings:
     """Effective settings for a Daneel.AI session."""
 
     base_url: str = DEFAULT_BASE_URL
-    model: str = DEFAULT_MODEL
     workspace: Path = field(default_factory=Path.cwd)
     ui_language: UILanguage = "en"
     reply_language: ReplyLanguage = "auto"
     theme: str = DEFAULT_THEME
     session_db: Path = field(default_factory=default_db_path)
     enable_fs_tools: bool = False
-    think: bool = DEFAULT_THINK
-    auto_route: bool = DEFAULT_AUTO_ROUTE
+    model_mode: ModelMode = field(default_factory=ModelMode)
     num_ctx: int = DEFAULT_NUM_CTX
     num_predict: int = DEFAULT_NUM_PREDICT
     temperature: float = DEFAULT_TEMPERATURE
     keep_alive: str = DEFAULT_KEEP_ALIVE
+
+    @property
+    def model(self) -> str:
+        """Selected Ollama model."""
+        return self.model_mode.model
+
+    @property
+    def think(self) -> bool:
+        """Reasoning mode."""
+        return self.model_mode.think
+
+    @property
+    def auto_route(self) -> bool:
+        """Automatic model routing mode."""
+        return self.model_mode.auto_route
 
     @classmethod
     def from_env(
@@ -239,8 +310,6 @@ class Settings:
         prefs = (preferences or Preferences()).with_environment(env)
         return cls(
             base_url=env.get("OLLAMA_BASE_URL", DEFAULT_BASE_URL).rstrip("/"),
-            model=env.get("DANEEL_MODEL")
-            or (prefs.model if preferences is not None else DEFAULT_MODEL),
             workspace=Path(env.get("DANEEL_WORKSPACE", str(Path.cwd()))).expanduser(),
             ui_language=prefs.ui_language,
             reply_language=prefs.reply_language,
@@ -249,8 +318,7 @@ class Settings:
                 env.get("DANEEL_SESSION_DB", str(default_db_path()))
             ).expanduser(),
             enable_fs_tools=_as_bool(env.get("DANEEL_ENABLE_FS_TOOLS"), False),
-            think=prefs.think,
-            auto_route=prefs.auto_route,
+            model_mode=prefs.model_mode,
             num_ctx=int(env.get("DANEEL_NUM_CTX", str(DEFAULT_NUM_CTX))),
             num_predict=int(env.get("DANEEL_NUM_PREDICT", str(DEFAULT_NUM_PREDICT))),
             temperature=float(env.get("DANEEL_TEMPERATURE", str(DEFAULT_TEMPERATURE))),
@@ -269,15 +337,13 @@ class Settings:
         """Return a copy with CLI values overriding the environment."""
         return Settings(
             base_url=self.base_url,
-            model=model.strip() if model and model.strip() else self.model,
             workspace=self.workspace,
             ui_language=ui_language or self.ui_language,
             reply_language=reply_language or self.reply_language,
             theme=resolve_theme(theme, self.theme) if theme else self.theme,
             session_db=self.session_db,
             enable_fs_tools=self.enable_fs_tools,
-            think=self.think if think is None else think,
-            auto_route=self.auto_route if auto_route is None else auto_route,
+            model_mode=self.model_mode.with_overrides(model, think, auto_route),
             num_ctx=self.num_ctx,
             num_predict=self.num_predict,
             temperature=self.temperature,

@@ -13,7 +13,13 @@ from textual.widgets import OptionList, Static
 
 from daneel import clipboard
 from daneel.commands import COMMANDS
-from daneel.config import HEAVY_MODEL, LIGHT_MODEL, Preferences, PreferencesStore
+from daneel.config import (
+    HEAVY_MODEL,
+    LIGHT_MODEL,
+    ModelMode,
+    Preferences,
+    PreferencesStore,
+)
 from daneel.core import Conversation, Message, OllamaClient
 from daneel.i18n import STRINGS, build_system_prompt
 from daneel.theme import available_themes
@@ -864,7 +870,10 @@ def mock_http_with_models() -> httpx.AsyncClient:
 
 async def test_model_palette_applies_choice(monkeypatch: pytest.MonkeyPatch) -> None:
     http = mock_http_with_models()
-    app = DaneelApp(Conversation(OllamaClient(client=http)), auto_route=True)
+    app = DaneelApp(
+        Conversation(OllamaClient(client=http)),
+        model_mode=ModelMode(auto_route=True),
+    )
     notified = capture_notifications(monkeypatch, app)
 
     async with app.run_test() as pilot:
@@ -890,7 +899,10 @@ async def test_model_palette_applies_choice(monkeypatch: pytest.MonkeyPatch) -> 
 
 async def test_think_and_router_commands() -> None:
     http = mock_http_with_models()
-    app = DaneelApp(Conversation(OllamaClient(client=http)), think=True, auto_route=False)
+    app = DaneelApp(
+        Conversation(OllamaClient(client=http)),
+        model_mode=ModelMode(think=True, auto_route=False),
+    )
 
     async with app.run_test() as pilot:
         await pilot.press(*"/think off")
@@ -935,7 +947,7 @@ async def test_manual_mode_still_routes_tool_requests_to_heavy_model() -> None:
     http = mock_http_with_models()
     app = DaneelApp(
         Conversation(OllamaClient(model=LIGHT_MODEL, client=http)),
-        auto_route=False,
+        model_mode=ModelMode(auto_route=False),
     )
 
     async with app.run_test() as pilot:

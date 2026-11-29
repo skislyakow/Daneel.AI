@@ -2,7 +2,13 @@ import json
 import os
 from pathlib import Path
 
-from daneel.config import Preferences, PreferencesStore, Settings, load_env_file
+from daneel.config import (
+    ModelMode,
+    Preferences,
+    PreferencesStore,
+    Settings,
+    load_env_file,
+)
 
 
 def test_env_file_loads_without_overriding(monkeypatch, tmp_path: Path) -> None:
@@ -69,6 +75,25 @@ def test_environment_overrides() -> None:
     assert settings.num_ctx == 8192
 
 
+def test_model_mode_round_trip_and_environment() -> None:
+    mode = ModelMode.from_dict(
+        {"model": "llama3.2:3b", "think": True, "auto_route": False}
+    )
+
+    assert mode.model == "llama3.2:3b"
+    assert mode.think is True
+    assert mode.auto_route is False
+    assert mode.to_dict() == {
+        "model": "llama3.2:3b",
+        "think": True,
+        "auto_route": False,
+    }
+    assert mode.with_environment({"DANEEL_MODEL": "qwen3.5:4b"}).model == (
+        "qwen3.5:4b"
+    )
+    assert mode.with_overrides(think=False).think is False
+
+
 def test_router_mode_environment() -> None:
     assert Settings.from_env({"DANEEL_ROUTER": "auto"}).auto_route is True
     assert Settings.from_env({"DANEEL_ROUTER": "manual"}).auto_route is False
@@ -122,9 +147,9 @@ def test_preferences_round_trip(tmp_path: Path) -> None:
         ui_language="ru",
         reply_language="ru",
         theme="dracula",
-        model="qwen2.5:1.5b",
-        think=True,
-        auto_route=False,
+        model_mode=ModelMode(
+            model="qwen2.5:1.5b", think=True, auto_route=False
+        ),
     )
 
 
