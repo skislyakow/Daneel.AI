@@ -64,11 +64,15 @@ class ModelRouter:
         value = text.lower()
         return any(marker in value for marker in TOOL_MARKERS)
 
-    def choose(self, text: str) -> str:
-        """Return the heavy model for hard requests, the light one otherwise."""
+    def choose(
+        self, text: str, *, auto_route: bool = True, manual_model: str | None = None
+    ) -> str:
+        """Return the model for a message, honoring manual selection and tools."""
         value = text.lower()
         if self.requires_tools(text):
             return self.heavy_model
+        if not auto_route:
+            return manual_model or self.heavy_model
         if any(marker in value for marker in COMPLEX_MARKERS):
             return self.heavy_model
         if any(marker in value for marker in CODE_MARKERS):

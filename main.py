@@ -45,6 +45,7 @@ async def run_cli(language: UILanguage, conversation: Conversation) -> None:
         if not user_input.strip():
             continue
 
+        conversation.select_model(user_input)
         print(t(language, "cli_answer_prefix"), end="", flush=True)
         try:
             async for chunk in conversation.stream_answer(user_input):
@@ -147,6 +148,8 @@ def main() -> None:
     conversation = Conversation(
         OllamaClient.from_settings(settings),
         tools=ToolRegistry(tools),
+        auto_route=settings.auto_route,
+        manual_model=settings.model,
     )
     store = SessionStore(settings.session_db)
 

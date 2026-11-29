@@ -154,7 +154,7 @@ The database path comes from `DANEEL_SESSION_DB` or the platform-specific user d
 * `daneel/theme.py` — custom Daneel themes, theme resolution, and registration.
 * `daneel/cli.py` — plain-text confirmation prompt with injected input/output.
 * `daneel/confirmation.py` — shared confirmation wiring and argument rendering used by both interfaces.
-* `daneel/tools/` — tool contracts and registry; the extension point for agent operations. `tools/weather.py` provides the enabled-by-default `get_weather` tool; `tools/filesystem.py` adds opt-in read-only `list_directory`/`read_file` bounded by the workspace. Weather calls require confirmation; the bundled read-only filesystem tools run without a prompt. The registry still enforces confirmation for future tools that request it.
+* `daneel/tools/` — tool contracts and registry; the extension point for agent operations. `tools/weather.py` provides the enabled-by-default `get_weather` tool; `tools/filesystem.py` adds opt-in read-only `list_directory`/`read_file` bounded by the workspace. Bundled tools run without a confirmation dialog. The registry still enforces confirmation for future tools that request it.
 * `daneel/tui.py` — thin Textual layer: chat log, input field, localized messages.
 * `main.py` — entry point; `--cli` selects the plain-text mode.
 * `tests/` — core, config, i18n, theme, tools, storage, and TUI tests with a mock HTTP transport.

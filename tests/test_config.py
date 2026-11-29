@@ -98,6 +98,8 @@ def test_router_mode_environment() -> None:
     assert Settings.from_env({"DANEEL_ROUTER": "auto"}).auto_route is True
     assert Settings.from_env({"DANEEL_ROUTER": "manual"}).auto_route is False
     assert Settings.from_env({"DANEEL_ROUTER": "nonsense"}).auto_route is True
+    assert Settings.from_env({"DANEEL_ROUTER": "авто"}).auto_route is True
+    assert Settings.from_env({"DANEEL_ROUTER": "вручную"}).auto_route is False
 
 
 def test_filesystem_tools_are_opt_in() -> None:

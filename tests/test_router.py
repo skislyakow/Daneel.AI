@@ -35,6 +35,19 @@ def test_router_detects_tool_requests() -> None:
     assert router.choose("forecast?") == HEAVY_MODEL
 
 
+def test_choose_respects_manual_model_and_tool_requests() -> None:
+    router = ModelRouter()
+
+    assert (
+        router.choose("forecast?", auto_route=False, manual_model=LIGHT_MODEL)
+        == HEAVY_MODEL
+    )
+    assert (
+        router.choose("Привет!", auto_route=False, manual_model=LIGHT_MODEL)
+        == LIGHT_MODEL
+    )
+
+
 def test_router_ignores_generic_verbs_for_short_chat() -> None:
     router = ModelRouter()
 

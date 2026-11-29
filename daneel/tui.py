@@ -301,6 +301,8 @@ class DaneelApp(App[None]):
         self.model_mode = model_mode or ModelMode(
             model=self.conversation.client.model
         )
+        self.conversation.auto_route = self.model_mode.auto_route
+        self.conversation.manual_model = self.conversation.client.model
         self.router = ModelRouter()
         self._model_choices: list[MenuEntry] | None = None
         self.current_session_id: int | None = None
@@ -830,6 +832,8 @@ class DaneelApp(App[None]):
                 self._toast(t(self.lang, "usage_model"), severity="warning")
             else:
                 self.conversation.client.model = argument
+                self.conversation.manual_model = argument
+                self.conversation.auto_route = False
                 self.model_mode = self.model_mode.with_overrides(
                     model=argument, auto_route=False
                 )
@@ -854,6 +858,7 @@ class DaneelApp(App[None]):
                 self._toast(t(self.lang, "usage_router"), severity="warning")
             else:
                 self.model_mode = self.model_mode.with_overrides(auto_route=enabled)
+                self.conversation.auto_route = enabled
                 self._remember(auto_route=enabled)
                 mode_key = "router_auto" if enabled else "router_manual"
                 self._toast(
@@ -933,13 +938,7 @@ class DaneelApp(App[None]):
 
     async def send(self, text: str) -> None:
         """Send a message and render the streaming answer."""
-        if self.model_mode.auto_route:
-            model = self.router.choose(text)
-        elif self.router.requires_tools(text):
-            model = self.router.heavy_model
-        else:
-            model = self.conversation.client.model
-        self.conversation.client.model = model
+        self.conversation.select_model(text)
         self._render_status()
         prompt = self.query_one("#prompt", PromptInput)
         log = self.query_one("#log", VerticalScroll)

@@ -316,6 +316,24 @@ def echo_tool() -> FunctionTool:
     )
 
 
+async def test_select_model_routes_by_message() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return streaming_response(
+            [{"message": {"role": "assistant", "content": "ok"}, "done": True}]
+        )
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    conversation = Conversation(OllamaClient(client=http))
+
+    try:
+        conversation.select_model("forecast?")
+        assert conversation.client.model == config.HEAVY_MODEL
+        conversation.select_model("Привет!")
+        assert conversation.client.model == config.LIGHT_MODEL
+    finally:
+        await http.aclose()
+
+
 async def test_light_model_does_not_receive_tools() -> None:
     seen: list[dict] = []
 
@@ -389,3 +407,4 @@ async def test_tool_result_round_uses_heavy_model() -> None:
     assert "".join(parts) == "Готово"
     assert len(seen) == 2
     assert seen[1]["model"] == config.HEAVY_MODEL
+    assert conversation.client.model == config.LIGHT_MODEL

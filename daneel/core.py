@@ -12,6 +12,7 @@ import httpx
 from . import config
 from .config import Settings
 from .i18n import DEFAULT_REPLY_LANGUAGE, build_system_prompt
+from .router import ModelRouter
 from .tools import Confirm, ToolError, ToolRegistry
 
 MAX_TOOL_ROUNDS = 5
@@ -261,10 +262,16 @@ class Conversation:
         *,
         tools: ToolRegistry | None = None,
         confirm: Confirm | None = None,
+        router: ModelRouter | None = None,
+        auto_route: bool = config.DEFAULT_AUTO_ROUTE,
+        manual_model: str | None = None,
     ) -> None:
         self.client = client or OllamaClient()
         self.tools = tools or ToolRegistry()
         self.confirm = confirm
+        self.router = router or ModelRouter()
+        self.auto_route = auto_route
+        self.manual_model = manual_model or self.client.model
         self.messages: list[Message] = []
         if tools is not None:
             self.client.tools = self.tools.as_schema()
@@ -272,6 +279,12 @@ class Conversation:
     def clear(self) -> None:
         """Remove all messages from the history."""
         self.messages.clear()
+
+    def select_model(self, text: str) -> None:
+        """Choose the model for a message for both interfaces."""
+        self.client.model = self.router.choose(
+            text, auto_route=self.auto_route, manual_model=self.manual_model
+        )
 
     def set_confirmation(self, confirm: Confirm | None) -> None:
         """Set or replace the tool-call confirmation callback."""
@@ -288,6 +301,7 @@ class Conversation:
         start_len = len(self.messages)
         self.messages.append(Message("user", user_text))
         all_text: list[str] = []
+        base_model = self.client.model
         try:
             for _ in range(MAX_TOOL_ROUNDS):
                 round_text: list[str] = []
@@ -345,5 +359,7 @@ class Conversation:
         except OllamaError:
             del self.messages[start_len:]
             raise
-
-        self.messages.append(Message("assistant", "".join(all_text)))
+        else:
+            self.messages.append(Message("assistant", "".join(all_text)))
+        finally:
+            self.client.model = base_model
