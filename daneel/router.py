@@ -8,12 +8,15 @@ from .config import HEAVY_MODEL, LIGHT_MODEL
 
 TOOL_MARKERS = (
     "погод",
+    "прогноз",
     "weather",
+    "forecast",
     "файл",
     "file",
     "прочитай",
     "read ",
     "список",
+    "list ",
     "directory",
     "директор",
     "текущ",
@@ -60,10 +63,15 @@ class ModelRouter:
     light_model: str = LIGHT_MODEL
     heavy_model: str = HEAVY_MODEL
 
+    def requires_tools(self, text: str) -> bool:
+        """Return whether the message asks for a tool-backed operation."""
+        value = text.lower()
+        return any(marker in value for marker in TOOL_MARKERS)
+
     def choose(self, text: str) -> str:
         """Return the heavy model for hard requests, the light one otherwise."""
         value = text.lower()
-        if any(marker in value for marker in TOOL_MARKERS):
+        if self.requires_tools(text):
             return self.heavy_model
         if any(marker in value for marker in COMPLEX_MARKERS):
             return self.heavy_model

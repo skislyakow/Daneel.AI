@@ -70,6 +70,18 @@ def _as_bool(value: object, default: bool) -> bool:
     return default
 
 
+def resolve_router_mode(value: str | None, default: bool = DEFAULT_AUTO_ROUTE) -> bool:
+    """Resolve router mode: auto enables routing, manual disables it."""
+    if value is None:
+        return default
+    mode = value.strip().lower()
+    if mode in {"auto", "on", "1", "true", "yes", "вкл"}:
+        return True
+    if mode in {"manual", "off", "0", "false", "no", "выкл"}:
+        return False
+    return default
+
+
 @dataclass(slots=True)
 class Preferences:
     """User preferences changed from the interface and kept between runs."""
@@ -138,7 +150,7 @@ class Preferences:
                 else self.think
             ),
             auto_route=(
-                _as_bool(environ.get("DANEEL_ROUTER"), DEFAULT_AUTO_ROUTE)
+                resolve_router_mode(environ.get("DANEEL_ROUTER"))
                 if "DANEEL_ROUTER" in environ
                 else self.auto_route
             ),

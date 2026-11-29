@@ -107,7 +107,7 @@ DANEEL_LANG=ru DANEEL_REPLY=ru daneel --cli  # language via environment
 
 ## 🎨 Themes
 
-Textual themes control the whole palette (chat log, input, panels, hint bar). Two custom themes ship with the project — `daneel` (dark, default) and `daneel-light` — and all built-in Textual themes are available too (`nord`, `dracula`, `gruvbox`, `catppuccin-*`, `solarized-*`, `rose-pine*` and others).
+Textual themes control the whole palette (chat log, input, panels, status bar). Two custom themes ship with the project — `daneel` (dark, default) and `daneel-light` — and all built-in Textual themes are available too (`nord`, `dracula`, `gruvbox`, `catppuccin-*`, `solarized-*`, `rose-pine*` and others).
 
 ```bash
 uv run daneel --theme dracula
@@ -124,7 +124,7 @@ The tool enabled by default is `get_weather`, which looks up a city and returns 
 
 Bundled tools run **without a confirmation dialog**. The registry still supports `requires_confirmation=True` for future tools that need it, and both interfaces keep confirmation callbacks for that case. The original design and its tickets live in `.scratch/tool-confirmation/`.
 
-For example, ask «какой прогноз погоды в Острогожске на завтра?» — the agent will call `get_weather` and answer using the returned forecast. Tool calling needs a model that supports it: `qwen3.5:4b` works reliably, while the tiny default `qwen2.5:1.5b` often ignores tools — set `DANEEL_MODEL=qwen3.5:4b` (already done in `.env`).
+For example, ask «какой прогноз погоды в Острогожске на завтра?» — the agent will call `get_weather` and answer using the returned forecast. Tool calling needs a model that supports it: `qwen3.5:4b` works reliably, while the light `qwen2.5:1.5b` often ignores tools. The router sends tool requests to the heavy model automatically; the default model is `qwen3.5:4b` (also set in `.env`).
 
 The filesystem specification and tickets live in `.scratch/filesystem-tools/`.
 
@@ -154,7 +154,7 @@ The database path comes from `DANEEL_SESSION_DB` or the platform-specific user d
 * `daneel/theme.py` — custom Daneel themes, theme resolution, and registration.
 * `daneel/cli.py` — plain-text confirmation prompt with injected input/output.
 * `daneel/confirmation.py` — shared confirmation wiring and argument rendering used by both interfaces.
-* `daneel/tools/` — tool contracts and registry; the extension point for agent operations. `tools/weather.py` provides the enabled-by-default `get_weather` tool; `tools/filesystem.py` adds opt-in read-only `list_directory`/`read_file` bounded by the workspace. Confirmation is mandatory for every call.
+* `daneel/tools/` — tool contracts and registry; the extension point for agent operations. `tools/weather.py` provides the enabled-by-default `get_weather` tool; `tools/filesystem.py` adds opt-in read-only `list_directory`/`read_file` bounded by the workspace. Weather calls require confirmation; the bundled read-only filesystem tools run without a prompt. The registry still enforces confirmation for future tools that request it.
 * `daneel/tui.py` — thin Textual layer: chat log, input field, localized messages.
 * `main.py` — entry point; `--cli` selects the plain-text mode.
 * `tests/` — core, config, i18n, theme, tools, storage, and TUI tests with a mock HTTP transport.

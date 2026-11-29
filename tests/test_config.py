@@ -69,6 +69,12 @@ def test_environment_overrides() -> None:
     assert settings.num_ctx == 8192
 
 
+def test_router_mode_environment() -> None:
+    assert Settings.from_env({"DANEEL_ROUTER": "auto"}).auto_route is True
+    assert Settings.from_env({"DANEEL_ROUTER": "manual"}).auto_route is False
+    assert Settings.from_env({"DANEEL_ROUTER": "nonsense"}).auto_route is True
+
+
 def test_filesystem_tools_are_opt_in() -> None:
     assert Settings.from_env({"DANEEL_ENABLE_FS_TOOLS": "false"}).enable_fs_tools is False
     assert Settings.from_env({"DANEEL_ENABLE_FS_TOOLS": "yes"}).enable_fs_tools is True

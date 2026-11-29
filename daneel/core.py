@@ -179,7 +179,7 @@ class OllamaClient:
                 "temperature": self.temperature,
             },
         }
-        if self.tools:
+        if self.tools and self.model == config.HEAVY_MODEL:
             payload["tools"] = self.tools
 
         owns_client = self._client is None
@@ -304,6 +304,8 @@ class Conversation:
                 if not tool_calls:
                     break
 
+                if self.client.model != config.HEAVY_MODEL:
+                    self.client.model = config.HEAVY_MODEL
                 self.messages.append(
                     Message(
                         "assistant",

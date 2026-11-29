@@ -22,7 +22,7 @@ from textual.widgets._option_list import Option
 
 from .clipboard import read_text
 from .commands import COMMANDS, Command, MenuEntry, command_named, matching_commands
-from .config import PreferencesStore
+from .config import DEFAULT_AUTO_ROUTE, DEFAULT_THINK, PreferencesStore
 from .confirmation import install_confirmation, render_arguments
 from .core import Conversation, Message as ChatMessage, OllamaError
 from .router import ModelRouter
@@ -280,8 +280,8 @@ class DaneelApp(App[None]):
         store: SessionStore | None = None,
         preferences: PreferencesStore | None = None,
         workspace: Path | None = None,
-        think: bool = False,
-        auto_route: bool = True,
+        think: bool = DEFAULT_THINK,
+        auto_route: bool = DEFAULT_AUTO_ROUTE,
         router: ModelRouter | None = None,
     ) -> None:
         super().__init__()
@@ -922,8 +922,13 @@ class DaneelApp(App[None]):
     async def send(self, text: str) -> None:
         """Send a message and render the streaming answer."""
         if self.auto_route:
-            self.conversation.client.model = self.router.choose(text)
-            self._render_status()
+            model = self.router.choose(text)
+        elif self.router.requires_tools(text):
+            model = self.router.heavy_model
+        else:
+            model = self.conversation.client.model
+        self.conversation.client.model = model
+        self._render_status()
         prompt = self.query_one("#prompt", PromptInput)
         log = self.query_one("#log", VerticalScroll)
         self._busy = True

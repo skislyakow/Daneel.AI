@@ -21,3 +21,15 @@ def test_router_prefers_heavy_model_for_tools_and_complex_tasks() -> None:
     assert router.choose("где мы находимся?") == HEAVY_MODEL
     assert router.choose("pwd") == HEAVY_MODEL
     assert router.choose("у тебя есть функционал смены модели?") == HEAVY_MODEL
+
+
+def test_router_detects_tool_requests() -> None:
+    router = ModelRouter()
+
+    assert router.requires_tools("forecast?") is True
+    assert router.requires_tools("Прогноз погоды на завтра") is True
+    assert router.requires_tools("list files") is True
+    assert router.requires_tools("read file README.md") is True
+    assert router.requires_tools("Привет!") is False
+
+    assert router.choose("forecast?") == HEAVY_MODEL

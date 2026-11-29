@@ -298,3 +298,94 @@ async def test_tool_round_limit_raises_and_keeps_history() -> None:
     assert conversation.messages[0].role == "user"
     assert len([m for m in conversation.messages if m.role == "tool"]) == MAX_TOOL_ROUNDS
     await http.aclose()
+
+
+def echo_tool() -> FunctionTool:
+    async def runner(arguments: dict) -> str:
+        return f"echo:{arguments['value']}"
+
+    return FunctionTool(
+        name="echo",
+        description="Echo a value",
+        parameters={
+            "type": "object",
+            "properties": {"value": {"type": "string"}},
+            "required": ["value"],
+        },
+        runner=runner,
+    )
+
+
+async def test_light_model_does_not_receive_tools() -> None:
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return streaming_response(
+            [{"message": {"role": "assistant", "content": "Привет"}, "done": True}]
+        )
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    client = OllamaClient(
+        model=config.LIGHT_MODEL,
+        client=http,
+        tools=ToolRegistry([echo_tool()]).as_schema(),
+    )
+
+    try:
+        [chunk async for chunk in client.chat_stream([])]
+    finally:
+        await http.aclose()
+
+    assert seen[0]["model"] == config.LIGHT_MODEL
+    assert "tools" not in seen[0]
+
+
+async def test_tool_result_round_uses_heavy_model() -> None:
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        seen.append(payload)
+        if len(seen) == 1:
+            return streaming_response(
+                [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "function": {
+                                        "name": "echo",
+                                        "arguments": {"value": "hi"},
+                                    }
+                                }
+                            ],
+                        },
+                        "done": False,
+                    }
+                ]
+            )
+        return streaming_response(
+            [{"message": {"role": "assistant", "content": "Готово"}, "done": True}]
+        )
+
+    async def confirm(name: str, arguments: dict) -> bool:
+        return True
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    conversation = Conversation(
+        OllamaClient(model=config.LIGHT_MODEL, client=http),
+        tools=ToolRegistry([echo_tool()]),
+        confirm=confirm,
+    )
+
+    try:
+        parts = [chunk async for chunk in conversation.stream_answer("Скажи привет")]
+    finally:
+        await http.aclose()
+
+    assert "".join(parts) == "Готово"
+    assert len(seen) == 2
+    assert seen[1]["model"] == config.HEAVY_MODEL

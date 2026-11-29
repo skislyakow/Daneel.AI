@@ -13,7 +13,7 @@ from textual.widgets import OptionList, Static
 
 from daneel import clipboard
 from daneel.commands import COMMANDS
-from daneel.config import Preferences, PreferencesStore
+from daneel.config import HEAVY_MODEL, LIGHT_MODEL, Preferences, PreferencesStore
 from daneel.core import Conversation, Message, OllamaClient
 from daneel.i18n import STRINGS, build_system_prompt
 from daneel.theme import available_themes
@@ -907,6 +907,24 @@ async def test_think_and_router_commands() -> None:
         await pilot.press("enter")
         await pilot.pause(0.2)
         assert app.conversation.client.model == "qwen2.5:1.5b"
+
+    await http.aclose()
+
+
+async def test_manual_mode_still_routes_tool_requests_to_heavy_model() -> None:
+    http = mock_http_with_models()
+    app = DaneelApp(
+        Conversation(OllamaClient(model=LIGHT_MODEL, client=http)),
+        auto_route=False,
+    )
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"forecast?")
+        await pilot.press("enter")
+        await pilot.pause(0.2)
+
+        assert app.auto_route is False
+        assert app.conversation.client.model == HEAVY_MODEL
 
     await http.aclose()
 
