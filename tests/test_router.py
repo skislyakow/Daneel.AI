@@ -33,3 +33,15 @@ def test_router_detects_tool_requests() -> None:
     assert router.requires_tools("Привет!") is False
 
     assert router.choose("forecast?") == HEAVY_MODEL
+
+
+def test_router_ignores_generic_verbs_for_short_chat() -> None:
+    router = ModelRouter()
+
+    assert router.choose("покажи стих") == LIGHT_MODEL
+    assert router.choose("открой разговор") == LIGHT_MODEL
+    assert router.choose("в какой стране живут тигры?") == LIGHT_MODEL
+    assert router.choose("что в этом слове?") == LIGHT_MODEL
+
+    assert router.choose("покажи файлы проекта") == HEAVY_MODEL
+    assert router.choose("что в текущей директории?") == HEAVY_MODEL
