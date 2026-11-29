@@ -314,6 +314,7 @@ class DaneelApp(App[None]):
         self._suggestions: list[Command] = []
         self._choices: list[MenuEntry] = []
         self._active_command: Command | None = None
+        self._info_menu: bool = False
         self._thinking_started: float | None = None
         self._thinking_timer: Timer | None = None
         self._thinking_widget: Static | None = None
@@ -488,7 +489,7 @@ class DaneelApp(App[None]):
     @property
     def has_suggestions(self) -> bool:
         """Whether the command or argument menu is currently active."""
-        return bool(self._suggestions or self._choices)
+        return bool(self._suggestions or self._choices or self._info_menu)
 
     def _suggestion_list(self) -> OptionList:
         return self.query_one("#suggestions", OptionList)
@@ -548,6 +549,47 @@ class DaneelApp(App[None]):
         self._model_choices = [MenuEntry(name, name) for name in names]
         return self._model_choices
 
+    def show_info_menu(self, rows: list[tuple[str, str]]) -> None:
+        """Show a read-only informational menu."""
+        self._hide_suggestions()
+        self._info_menu = True
+        self._render_menu(
+            [
+                (f"info-{index}", label, description, None)
+                for index, (label, description) in enumerate(rows)
+            ]
+        )
+
+    def _show_tools_menu(self) -> None:
+        """List registered tools and whether they need confirmation."""
+        rows = []
+        for tool in self.conversation.tools.all():
+            mode = t(
+                self.lang,
+                "status_confirmed" if tool.requires_confirmation else "status_immediate",
+            )
+            rows.append((tool.name, f"{tool.description} ({mode})"))
+        self.show_info_menu(rows)
+
+    def _show_status_menu(self) -> None:
+        """Show the current language, model, routing, and workspace."""
+        router = t(
+            self.lang,
+            "router_auto" if self.model_mode.auto_route else "router_manual",
+        )
+        think = t(self.lang, "think_on" if self.model_mode.think else "think_off")
+        rows = [
+            (t(self.lang, "status_model"), self.conversation.client.model),
+            (t(self.lang, "status_router"), router),
+            (t(self.lang, "status_think"), think),
+            (t(self.lang, "status_language"), self.lang.upper()),
+            (t(self.lang, "status_reply"), self.reply_language.upper()),
+            (t(self.lang, "status_theme"), self.theme_name),
+            (t(self.lang, "status_workspace"), str(self.workspace)),
+            (t(self.lang, "status_tools"), str(len(self.conversation.tools.all()))),
+        ]
+        self.show_info_menu(rows)
+
     async def show_menu(self, name: str) -> None:
         """Open a command's argument list."""
         command = command_named(name)
@@ -590,6 +632,7 @@ class DaneelApp(App[None]):
         self._suggestions = []
         self._choices = []
         self._active_command = None
+        self._info_menu = False
         option_list = self._suggestion_list()
         option_list.styles.display = "none"
         option_list.clear_options()
@@ -600,6 +643,8 @@ class DaneelApp(App[None]):
 
     def _update_suggestions(self, text: str) -> None:
         """Show command names or filter the choices of the active command."""
+        if self._info_menu:
+            return
         if self._active_command is not None:
             query = text.partition(" ")[2].lower()
             matches = [
@@ -648,7 +693,12 @@ class DaneelApp(App[None]):
 
     def move_suggestion(self, delta: int) -> None:
         """Move the highlighted row, wrapping around."""
-        count = len(self._choices) if self._active_command else len(self._suggestions)
+        if self._info_menu:
+            count = self._suggestion_list().option_count
+        elif self._active_command:
+            count = len(self._choices)
+        else:
+            count = len(self._suggestions)
         if not count:
             return
         option_list = self._suggestion_list()
@@ -657,6 +707,9 @@ class DaneelApp(App[None]):
 
     async def activate_suggestion(self) -> bool:
         """Apply the highlighted choice, or open the highlighted command."""
+        if self._info_menu:
+            self._hide_suggestions()
+            return True
         if self._active_command is not None:
             return await self.apply_choice()
         if not self._suggestions:
@@ -864,6 +917,10 @@ class DaneelApp(App[None]):
                 self._toast(
                     t(self.lang, "router_changed", mode=t(self.lang, mode_key))
                 )
+        elif name == "tools":
+            self._show_tools_menu()
+        elif name == "status":
+            self._show_status_menu()
         elif name == "sessions":
             await self.show_menu("sessions")
         elif name == "latest":

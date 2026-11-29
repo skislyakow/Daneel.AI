@@ -23,6 +23,10 @@ class ToolRegistry:
         """Return a registered tool, if any."""
         return self._tools.get(name)
 
+    def all(self) -> list[Tool]:
+        """Return all registered tools."""
+        return list(self._tools.values())
+
     def as_schema(self) -> list[dict[str, Any]]:
         """Return tool definitions in the Ollama /api/chat format."""
         return [

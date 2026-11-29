@@ -24,6 +24,7 @@ from daneel.core import Conversation, Message, OllamaClient
 from daneel.i18n import STRINGS, build_system_prompt
 from daneel.theme import available_themes
 from daneel.tools import FunctionTool, ToolRegistry
+from daneel.tools import FunctionTool, ToolRegistry
 from daneel.tools.filesystem import create_filesystem_tools
 from daneel.tui import DaneelApp, PromptInput, SPINNER_FRAMES
 
@@ -957,6 +958,65 @@ async def test_manual_mode_still_routes_tool_requests_to_heavy_model() -> None:
 
         assert app.auto_route is False
         assert app.conversation.client.model == HEAVY_MODEL
+
+    await http.aclose()
+
+
+async def test_tools_command_lists_enabled_tools() -> None:
+    http = mock_http()
+
+    async def runner(arguments: dict) -> str:
+        return "ok"
+
+    tool = FunctionTool(
+        name="echo",
+        description="Echo a value",
+        parameters={"type": "object", "properties": {}},
+        runner=runner,
+    )
+    app = DaneelApp(
+        Conversation(OllamaClient(client=http), tools=ToolRegistry([tool]))
+    )
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"/tools")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        popup = app.query_one("#suggestions", OptionList)
+        assert popup.styles.display == "block"
+        assert popup.option_count == 1
+        assert "echo" in popup.get_option_at_index(0).prompt.plain
+        assert "Echo a value" in popup.get_option_at_index(0).prompt.plain
+
+        await pilot.press("escape")
+        await pilot.pause()
+        assert popup.styles.display == "none"
+
+    await http.aclose()
+
+
+async def test_status_command_shows_active_settings() -> None:
+    http = mock_http()
+    app = DaneelApp(
+        Conversation(OllamaClient(client=http)),
+        model_mode=ModelMode(model="qwen3.5:4b"),
+        workspace=Path("C:/work"),
+    )
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"/status")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        popup = app.query_one("#suggestions", OptionList)
+        assert popup.styles.display == "block"
+        rows = [
+            popup.get_option_at_index(index).prompt.plain
+            for index in range(popup.option_count)
+        ]
+        assert any("qwen3.5:4b" in row for row in rows)
+        assert any(str(Path("C:/work")) in row for row in rows)
 
     await http.aclose()
 

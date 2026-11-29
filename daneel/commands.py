@@ -79,6 +79,8 @@ COMMANDS: tuple[Command, ...] = (
     Command("sessions", "", "help_sessions", "sessions"),
     Command("new", "", "help_new"),
     Command("latest", "", "help_latest"),
+    Command("tools", "", "help_tools"),
+    Command("status", "", "help_status"),
     Command("clear", "", "help_clear"),
     Command(
         "copy",

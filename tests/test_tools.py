@@ -19,6 +19,12 @@ def echo_tool() -> FunctionTool:
     )
 
 
+def test_registry_exposes_registered_tools() -> None:
+    registry = ToolRegistry([echo_tool()])
+
+    assert [tool.name for tool in registry.all()] == ["echo"]
+
+
 def test_registry_builds_ollama_schema() -> None:
     schema = ToolRegistry([echo_tool()]).as_schema()
 

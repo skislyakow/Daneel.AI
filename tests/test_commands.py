@@ -5,7 +5,10 @@ def test_matching_commands_filters_by_prefix() -> None:
     assert [command.name for command in matching_commands("/")] == [
         command.name for command in COMMANDS
     ]
-    assert [command.name for command in matching_commands("/s")] == ["sessions"]
+    assert [command.name for command in matching_commands("/s")] == [
+        "sessions",
+        "status",
+    ]
     assert matching_commands("/unknown") == []
 
 
@@ -30,3 +33,5 @@ def test_commands_declare_argument_menus() -> None:
     assert commands["sessions"].choices == "sessions"
     assert commands["new"].choices is None
     assert "load" not in commands
+    assert commands["tools"].choices is None
+    assert commands["status"].choices is None
