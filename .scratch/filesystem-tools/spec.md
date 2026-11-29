@@ -8,14 +8,14 @@ Status: resolved
 
 ## Решение
 
-Добавить два инструмента только для чтения: `list_directory` и `read_file`. Они включаются по явному opt-in `DANEEL_ENABLE_FS_TOOLS=1`, получают корень из `DANEEL_WORKSPACE`, резолвят каждый путь через `Path.resolve()` и отклоняют любой выход за границу. Каждый вызов требует подтверждения через существующий механизм `ToolRegistry.call()`. Пределы: число записей в листинге и размер читаемого файла.
+Добавить два инструмента только для чтения: `list_directory` и `read_file`. Они включаются по явному opt-in `DANEEL_ENABLE_FS_TOOLS=1`, получают корень из `DANEEL_WORKSPACE`, резолвят каждый путь через `Path.resolve()` и отклоняют любой выход за границу. По последующему решению пользователя встроенные инструменты выполняются без окна подтверждения (`requires_confirmation=False`); реестр сохраняет поддержку обязательного подтверждения для будущих инструментов. Пределы: число записей в листинге и размер читаемого файла.
 
 ## Истории пользователей
 
 1. As a user, I want the agent to list files in my workspace, so that I can ask what is in a project.
 2. As a user, I want the agent to read a text file from my workspace, so that I can ask questions about its contents.
 3. As a user, I want the agent to refuse paths outside the workspace, so that private files are not exposed.
-4. As a user, I want every filesystem call confirmed, so that nothing happens silently.
+4. As a user, I want the tools to stay read-only and never modify files, so that exploration cannot change my workspace.
 5. As a user, I want filesystem tools disabled by default, so that a new install stays minimal.
 6. As a developer, I want the tools testable through the registry with a temporary workspace.
 
@@ -30,8 +30,8 @@ Status: resolved
 ## Решения по тестированию
 
 - Тесты через `ToolRegistry.call()` с подтверждением и без него, на `tmp_path` как workspace.
-- Проверки: листинг, чтение, отказ на `..`, отказ на абсолютный путь вне workspace, лимит размера, отказ без подтверждения.
-- TUI-тест подтверждения через существующий `run_test()`.
+- Проверки: листинг, чтение, отказ на `..`, отказ на абсолютный путь вне workspace, лимит размера, выполнение без подтверждения.
+- TUI-тест выполнения файлового инструмента без окна подтверждения через существующий `run_test()`.
 
 ## Вне скоупа
 
@@ -42,4 +42,8 @@ Status: resolved
 
 ## Дополнительные заметки
 
-Инструменты не требуют новых зависимостей. Палитра аргументов TUI не меняется: аргументы приходят от модели, а пользователь видит их в диалоге подтверждения.
+Инструменты не требуют новых зависимостей. Палитра аргументов TUI не меняется: аргументы приходят от модели, окно подтверждения для встроенных инструментов не показывается.
+
+## Comments
+
+- 2026-11-29: пользователь отказался от диалога подтверждения для встроенных инструментов. Требования «каждый вызов подтверждается» в разделе «Решение», истории 4 и тестовых разделах заменены на `requires_confirmation=False`; механизмы подтверждения в реестре и оболочках сохранены для будущих инструментов. См. `.scratch/tool-confirmation/spec.md`, раздел «Уточнение после реализации».
