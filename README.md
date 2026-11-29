@@ -37,6 +37,20 @@ Build a minimal working protocol between the user, the agent, and a local LLM, w
 
 In the TUI: type into the multiline input (it grows with the content), **Enter** sends the whole message, **Shift+Enter** inserts a newline. **Ctrl+L** clears the chat, **Ctrl+T** switches the interface language, **Ctrl+C** exits. Under the Russian keyboard layout, the same physical keys work as **Ctrl+Д**, **Ctrl+Е** and **Ctrl+С**. Typing `/` opens a command palette: the command name and a dimmed description are shown as two columns, filtered as you type. Use **Up/Down** to navigate and **Enter** (or a mouse click) to open the highlighted command's arguments; commands without arguments run immediately. In the argument palette, type a letter to filter the values, navigate with **Up/Down**, and press **Enter** to apply the value instantly — the input is cleared and the change takes effect without another command. **Escape** closes the palette. `/lang`, `/reply`, `/copy`, `/theme` (installed themes) and `/sessions` (saved sessions) use argument palettes; `/new` and `/clear` run right away. The command palette itself opens with `/`. Direct forms like `/lang ru` still work. Local commands: `/lang en|ru`, `/reply auto|en|ru`, `/theme <name>`, `/model <name>`, `/think on|off`, `/router auto|manual`, `/sessions`, `/new`, `/latest`, `/clear`, `/copy [all|last]`. While the agent works, a dim golden animated counter (`◌ Thinking · qwen2.5:1.5b · 2s` / `◌ Думаю · qwen2.5:1.5b · 2с`) appears in the chat directly beneath the answer line; when the answer is done, the same line changes to a short summary (`● Thought · qwen2.5:1.5b · 2s` / `● Думал · qwen2.5:1.5b · 2с`). The current workspace directory, active model and routing mode are always visible at the bottom of the window. The chat follows new output automatically until you scroll it manually; use `/latest` to return to the newest message.
 
+## 🖼️ Screenshots
+
+| Chat | Command palette |
+| :---: | :---: |
+| ![Chat with the agent](docs/images/chat.svg) | ![Slash command palette](docs/images/commands.svg) |
+
+![Session palette with delete icons](docs/images/sessions.svg)
+
+These SVGs are exported from the headless Textual interface. Regenerate them with:
+
+```bash
+uv run python scripts/generate_screenshots.py
+```
+
 ## 🌍 Run from anywhere
 
 Install the project as a global uv tool from the repository directory:
