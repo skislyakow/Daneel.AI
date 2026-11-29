@@ -248,8 +248,7 @@ class Settings:
             session_db=Path(
                 env.get("DANEEL_SESSION_DB", str(default_db_path()))
             ).expanduser(),
-            enable_fs_tools=env.get("DANEEL_ENABLE_FS_TOOLS", "").lower()
-            in TRUE_VALUES,
+            enable_fs_tools=_as_bool(env.get("DANEEL_ENABLE_FS_TOOLS"), False),
             think=prefs.think,
             auto_route=prefs.auto_route,
             num_ctx=int(env.get("DANEEL_NUM_CTX", str(DEFAULT_NUM_CTX))),

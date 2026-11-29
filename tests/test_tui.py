@@ -911,6 +911,26 @@ async def test_think_and_router_commands() -> None:
     await http.aclose()
 
 
+async def test_localized_think_and_router_arguments() -> None:
+    http = mock_http()
+    app = DaneelApp(
+        Conversation(OllamaClient(client=http)), ui_language="ru"
+    )
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"/think вкл")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.conversation.client.think is True
+
+        await pilot.press(*"/router авто")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.auto_route is True
+
+    await http.aclose()
+
+
 async def test_manual_mode_still_routes_tool_requests_to_heavy_model() -> None:
     http = mock_http_with_models()
     app = DaneelApp(

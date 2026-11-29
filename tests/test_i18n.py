@@ -3,6 +3,8 @@ from daneel.i18n import (
     build_system_prompt,
     format_duration,
     resolve_reply_language,
+    resolve_router_argument,
+    resolve_think_argument,
     resolve_ui_language,
     t,
 )
@@ -10,6 +12,20 @@ from daneel.i18n import (
 
 def test_locales_have_the_same_keys() -> None:
     assert set(STRINGS["en"]) == set(STRINGS["ru"])
+
+
+def test_localized_toggle_arguments() -> None:
+    assert resolve_think_argument("on", "en") is True
+    assert resolve_think_argument("OFF", "en") is False
+    assert resolve_think_argument("вкл", "ru") is True
+    assert resolve_think_argument("выкл", "ru") is False
+    assert resolve_think_argument("maybe", "en") is None
+
+    assert resolve_router_argument("auto", "en") is True
+    assert resolve_router_argument("manual", "en") is False
+    assert resolve_router_argument("авто", "ru") is True
+    assert resolve_router_argument("вручную", "ru") is False
+    assert resolve_router_argument("unknown", "ru") is None
 
 
 def test_format_duration() -> None:

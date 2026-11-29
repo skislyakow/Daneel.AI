@@ -78,6 +78,7 @@ def test_router_mode_environment() -> None:
 def test_filesystem_tools_are_opt_in() -> None:
     assert Settings.from_env({"DANEEL_ENABLE_FS_TOOLS": "false"}).enable_fs_tools is False
     assert Settings.from_env({"DANEEL_ENABLE_FS_TOOLS": "yes"}).enable_fs_tools is True
+    assert Settings.from_env({"DANEEL_ENABLE_FS_TOOLS": "on"}).enable_fs_tools is True
 
 
 def test_cli_values_override_environment() -> None:

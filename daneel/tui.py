@@ -26,7 +26,15 @@ from .config import DEFAULT_AUTO_ROUTE, DEFAULT_THINK, PreferencesStore
 from .confirmation import install_confirmation, render_arguments
 from .core import Conversation, Message as ChatMessage, OllamaError
 from .router import ModelRouter
-from .i18n import ReplyLanguage, UILanguage, build_system_prompt, format_duration, t
+from .i18n import (
+    ReplyLanguage,
+    UILanguage,
+    build_system_prompt,
+    format_duration,
+    resolve_router_argument,
+    resolve_think_argument,
+    t,
+)
 from .storage import SessionStore
 from .theme import available_themes, register_themes
 from .tools import Arguments
@@ -282,7 +290,6 @@ class DaneelApp(App[None]):
         workspace: Path | None = None,
         think: bool = DEFAULT_THINK,
         auto_route: bool = DEFAULT_AUTO_ROUTE,
-        router: ModelRouter | None = None,
     ) -> None:
         super().__init__()
         self.conversation = conversation
@@ -294,7 +301,7 @@ class DaneelApp(App[None]):
         self.workspace = workspace or Path.cwd()
         self.think = think
         self.auto_route = auto_route
-        self.router = router or ModelRouter()
+        self.router = ModelRouter()
         self._model_choices: list[MenuEntry] | None = None
         self.current_session_id: int | None = None
         self._busy = False
@@ -818,35 +825,28 @@ class DaneelApp(App[None]):
                 self._render_status()
                 self._toast(t(self.lang, "model_changed", model=argument))
         elif name == "think":
-            if argument in {"on", "вкл"}:
-                self.think = True
-                self.conversation.client.think = True
-                self._remember(think=True)
-                self._toast(t(self.lang, "think_changed", mode=t(self.lang, "think_on")))
-            elif argument in {"off", "выкл"}:
-                self.think = False
-                self.conversation.client.think = False
-                self._remember(think=False)
-                self._toast(
-                    t(self.lang, "think_changed", mode=t(self.lang, "think_off"))
-                )
-            else:
+            enabled = resolve_think_argument(argument, self.lang)
+            if enabled is None:
                 self._toast(t(self.lang, "usage_think"), severity="warning")
-        elif name == "router":
-            if argument in {"auto", "авто"}:
-                self.auto_route = True
-                self._remember(auto_route=True)
-                self._toast(
-                    t(self.lang, "router_changed", mode=t(self.lang, "router_auto"))
-                )
-            elif argument in {"manual", "вручную"}:
-                self.auto_route = False
-                self._remember(auto_route=False)
-                self._toast(
-                    t(self.lang, "router_changed", mode=t(self.lang, "router_manual"))
-                )
             else:
+                self.think = enabled
+                self.conversation.client.think = enabled
+                self._remember(think=enabled)
+                mode_key = "think_on" if enabled else "think_off"
+                self._toast(
+                    t(self.lang, "think_changed", mode=t(self.lang, mode_key))
+                )
+        elif name == "router":
+            enabled = resolve_router_argument(argument, self.lang)
+            if enabled is None:
                 self._toast(t(self.lang, "usage_router"), severity="warning")
+            else:
+                self.auto_route = enabled
+                self._remember(auto_route=enabled)
+                mode_key = "router_auto" if enabled else "router_manual"
+                self._toast(
+                    t(self.lang, "router_changed", mode=t(self.lang, mode_key))
+                )
         elif name == "sessions":
             await self.show_menu("sessions")
         elif name == "latest":

@@ -203,6 +203,38 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
 }
 
 
+THINK_ARGUMENTS: Final[dict[UILanguage, dict[bool, frozenset[str]]]] = {
+    "en": {True: frozenset({"on"}), False: frozenset({"off"})},
+    "ru": {True: frozenset({"вкл", "on"}), False: frozenset({"выкл", "off"})},
+}
+
+ROUTER_ARGUMENTS: Final[dict[UILanguage, dict[bool, frozenset[str]]]] = {
+    "en": {True: frozenset({"auto"}), False: frozenset({"manual"})},
+    "ru": {True: frozenset({"авто", "auto"}), False: frozenset({"вручную", "manual"})},
+}
+
+
+def _resolve_toggle(
+    aliases: dict[bool, frozenset[str]], value: str
+) -> bool | None:
+    """Map a localized toggle word to its boolean value."""
+    normalized = value.strip().lower()
+    for enabled, words in aliases.items():
+        if normalized in words:
+            return enabled
+    return None
+
+
+def resolve_think_argument(value: str, lang: UILanguage) -> bool | None:
+    """Resolve the argument of /think in the given interface language."""
+    return _resolve_toggle(THINK_ARGUMENTS[lang], value)
+
+
+def resolve_router_argument(value: str, lang: UILanguage) -> bool | None:
+    """Resolve the argument of /router in the given interface language."""
+    return _resolve_toggle(ROUTER_ARGUMENTS[lang], value)
+
+
 def t(lang: UILanguage, key: str, **values: object) -> str:
     """Return a localized string, substituting any named placeholders."""
     return STRINGS[lang][key].format(**values)
