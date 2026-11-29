@@ -278,6 +278,7 @@ class Settings:
     theme: str = DEFAULT_THEME
     session_db: Path = field(default_factory=default_db_path)
     enable_fs_tools: bool = False
+    enable_write_tools: bool = False
     model_mode: ModelMode = field(default_factory=ModelMode)
     num_ctx: int = DEFAULT_NUM_CTX
     num_predict: int = DEFAULT_NUM_PREDICT
@@ -318,6 +319,7 @@ class Settings:
                 env.get("DANEEL_SESSION_DB", str(default_db_path()))
             ).expanduser(),
             enable_fs_tools=_as_bool(env.get("DANEEL_ENABLE_FS_TOOLS"), False),
+            enable_write_tools=_as_bool(env.get("DANEEL_ENABLE_WRITE_TOOLS"), False),
             model_mode=prefs.model_mode,
             num_ctx=int(env.get("DANEEL_NUM_CTX", str(DEFAULT_NUM_CTX))),
             num_predict=int(env.get("DANEEL_NUM_PREDICT", str(DEFAULT_NUM_PREDICT))),
@@ -343,6 +345,7 @@ class Settings:
             theme=resolve_theme(theme, self.theme) if theme else self.theme,
             session_db=self.session_db,
             enable_fs_tools=self.enable_fs_tools,
+            enable_write_tools=self.enable_write_tools,
             model_mode=self.model_mode.with_overrides(model, think, auto_route),
             num_ctx=self.num_ctx,
             num_predict=self.num_predict,

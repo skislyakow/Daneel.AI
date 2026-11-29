@@ -108,6 +108,13 @@ def test_filesystem_tools_are_opt_in() -> None:
     assert Settings.from_env({"DANEEL_ENABLE_FS_TOOLS": "on"}).enable_fs_tools is True
 
 
+def test_write_tools_are_opt_in() -> None:
+    assert Settings.from_env({}).enable_write_tools is False
+    assert (
+        Settings.from_env({"DANEEL_ENABLE_WRITE_TOOLS": "1"}).enable_write_tools is True
+    )
+
+
 def test_cli_values_override_environment() -> None:
     settings = Settings.from_env(
         {"DANEEL_LANG": "ru", "DANEEL_REPLY": "ru", "DANEEL_THEME": "dracula"}

@@ -89,8 +89,9 @@ Settings are read from environment variables; CLI flags take precedence. A local
 | `DANEEL_THEME` | Textual theme name | `daneel` |
 | `DANEEL_SESSION_DB` | Path to the session SQLite database | platform-specific user data dir |
 | `DANEEL_ENABLE_FS_TOOLS` | Enable read-only filesystem tools (`1`/`true`/`yes`) | unset (disabled) |
+| `DANEEL_ENABLE_WRITE_TOOLS` | Enable confirmed text-write tools (`1`/`true`/`yes`) | unset (disabled) |
 
-`DANEEL_WORKSPACE` is the safety boundary for the read-only filesystem tools. By default it is the directory from which `daneel` was started — not the directory with the source code. Set it explicitly only if you want to pin every session to one folder.
+`DANEEL_WORKSPACE` is the safety boundary for both filesystem tool groups. By default it is the directory from which `daneel` was started — not the directory with the source code. Set it explicitly only if you want to pin every session to one folder.
 
 The interface language, reply mode, theme, model, reasoning mode and router mode are persisted in `settings.json`. Changes made in the TUI are saved immediately. Explicit environment variables and CLI flags override the saved values **and become the new saved values**; when neither is provided, the saved values are used.
 
@@ -134,7 +135,7 @@ The terminal font is controlled by your terminal emulator, not by the applicatio
 
 ## 🧰 Tools
 
-The tool enabled by default is `get_weather`, which looks up a city and returns its daily forecast from the free Open-Meteo APIs (no API key). Set `DANEEL_ENABLE_FS_TOOLS=1` to add two read-only tools: `list_directory` and `read_file`. Both are rooted at `DANEEL_WORKSPACE` (the current directory by default): any path resolving outside that directory is rejected. Listings are capped at 200 entries and files at 64 KB. Writing, deleting and command execution are not included.
+The tool enabled by default is `get_weather`, which looks up a city and returns its daily forecast from the free Open-Meteo APIs (no API key). Set `DANEEL_ENABLE_FS_TOOLS=1` to add two read-only tools: `list_directory` and `read_file`. Set `DANEEL_ENABLE_WRITE_TOOLS=1` to add `write_file` and `append_file`: they stay inside `DANEEL_WORKSPACE` (the current directory by default), cap content at 64 KB, and **require confirmation** before every call. Paths resolving outside the workspace are rejected. Deleting, renaming, and command execution are not included.
 
 Bundled tools run **without a confirmation dialog**. The registry still supports `requires_confirmation=True` for future tools that need it, and both interfaces keep confirmation callbacks for that case. The original design and its tickets live in `.scratch/tool-confirmation/`.
 
@@ -168,7 +169,7 @@ The database path comes from `DANEEL_SESSION_DB` or the platform-specific user d
 * `daneel/theme.py` — custom Daneel themes, theme resolution, and registration.
 * `daneel/cli.py` — plain-text confirmation prompt with injected input/output.
 * `daneel/confirmation.py` — shared confirmation wiring and argument rendering used by both interfaces.
-* `daneel/tools/` — tool contracts and registry; the extension point for agent operations. `tools/weather.py` provides the enabled-by-default `get_weather` tool; `tools/filesystem.py` adds opt-in read-only `list_directory`/`read_file` bounded by the workspace. Bundled tools run without a confirmation dialog. The registry still enforces confirmation for future tools that request it.
+* `daneel/tools/` — tool contracts and registry; the extension point for agent operations. `tools/weather.py` provides the enabled-by-default `get_weather` tool; `tools/filesystem.py` adds opt-in read-only `list_directory`/`read_file` plus separately opt-in, confirmation-required `write_file`/`append_file`, all bounded by the workspace. Read-only tools run without a dialog; write tools do not run unless you approve them.
 * `daneel/tui.py` — thin Textual layer: chat log, input field, localized messages.
 * `main.py` — entry point; `--cli` selects the plain-text mode.
 * `tests/` — core, config, i18n, theme, tools, storage, and TUI tests with a mock HTTP transport.

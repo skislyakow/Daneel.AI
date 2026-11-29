@@ -112,3 +112,92 @@ def create_filesystem_tools(
         requires_confirmation=False,
     )
     return [list_tool, read_tool]
+
+
+def create_write_tools(
+    workspace: Path,
+    *,
+    max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
+) -> list[FunctionTool]:
+    """Build confirmed tools that write text files inside the workspace."""
+
+    def target_path(raw: str) -> Path | str:
+        if not raw:
+            return "Invalid path: empty value"
+        return _resolve_within(raw, workspace)
+
+    async def write_file(arguments: Arguments) -> str:
+        raw = str(arguments.get("path", "") or "").strip()
+        content = str(arguments.get("content", "") or "")
+        target = target_path(raw)
+        if isinstance(target, str):
+            return target
+        if target.exists() and not target.is_file():
+            return f"Not a file: {raw}"
+        size = len(content.encode("utf-8"))
+        if size > max_file_bytes:
+            return f"File too large: {size} bytes (limit {max_file_bytes})"
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+        except OSError as exc:
+            return f"Cannot write file: {exc}"
+        return f"Wrote {size} bytes to {raw}"
+
+    async def append_file(arguments: Arguments) -> str:
+        raw = str(arguments.get("path", "") or "").strip()
+        content = str(arguments.get("content", "") or "")
+        target = target_path(raw)
+        if isinstance(target, str):
+            return target
+        if target.exists() and not target.is_file():
+            return f"Not a file: {raw}"
+        added = len(content.encode("utf-8"))
+        try:
+            existing = target.stat().st_size if target.exists() else 0
+        except OSError as exc:
+            return f"Cannot stat file: {exc}"
+        if existing + added > max_file_bytes:
+            limit = max_file_bytes
+            return f"File too large: {existing + added} bytes (limit {limit})"
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("a", encoding="utf-8") as stream:
+                stream.write(content)
+        except OSError as exc:
+            return f"Cannot append file: {exc}"
+        return f"Appended {added} bytes to {raw}"
+
+    parameters = {
+        "type": "object",
+        "properties": {
+            "path": PATH_PROPERTY,
+            "content": {
+                "type": "string",
+                "description": "UTF-8 text to write or append",
+            },
+        },
+        "required": ["path", "content"],
+    }
+    return [
+        FunctionTool(
+            name="write_file",
+            description=(
+                "Create or overwrite a UTF-8 text file inside the workspace. "
+                "Use for writing notes, code, or other text files."
+            ),
+            parameters=parameters,
+            runner=write_file,
+            requires_confirmation=True,
+        ),
+        FunctionTool(
+            name="append_file",
+            description=(
+                "Append UTF-8 text to a file inside the workspace. "
+                "Use for extending an existing text file."
+            ),
+            parameters=parameters,
+            runner=append_file,
+            requires_confirmation=True,
+        ),
+    ]

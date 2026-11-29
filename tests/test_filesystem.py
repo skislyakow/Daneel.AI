@@ -1,7 +1,9 @@
 from pathlib import Path
 
-from daneel.tools import ToolRegistry
-from daneel.tools.filesystem import create_filesystem_tools
+import pytest
+
+from daneel.tools import ToolDenied, ToolRegistry
+from daneel.tools.filesystem import create_filesystem_tools, create_write_tools
 
 
 async def confirm(name: str, arguments: dict) -> bool:
@@ -56,6 +58,75 @@ async def test_large_file_is_rejected(tmp_path: Path) -> None:
     result = await registry.call("read_file", {"path": "big.txt"}, confirm)
 
     assert result.startswith("File too large:")
+
+
+def write_registry_for(
+    workspace: Path, *, max_file_bytes: int = 64_000
+) -> ToolRegistry:
+    return ToolRegistry(create_write_tools(workspace, max_file_bytes=max_file_bytes))
+
+
+async def test_write_file_creates_and_appends(tmp_path: Path) -> None:
+    registry = write_registry_for(tmp_path)
+
+    written = await registry.call(
+        "write_file", {"path": "notes.txt", "content": "line one\n"}, confirm
+    )
+    appended = await registry.call(
+        "append_file", {"path": "notes.txt", "content": "line two\n"}, confirm
+    )
+
+    assert written.startswith("Wrote")
+    assert appended.startswith("Appended")
+    assert (tmp_path / "notes.txt").read_text(encoding="utf-8") == (
+        "line one\nline two\n"
+    )
+
+
+async def test_write_tools_require_confirmation(tmp_path: Path) -> None:
+    with pytest.raises(ToolDenied):
+        await write_registry_for(tmp_path).call(
+            "write_file", {"path": "notes.txt", "content": "secret"}, None
+        )
+    assert not (tmp_path / "notes.txt").exists()
+
+
+async def test_writes_outside_workspace_are_rejected(tmp_path: Path) -> None:
+    outside = tmp_path.parent / "outside-written.txt"
+    registry = write_registry_for(tmp_path)
+
+    result = await registry.call(
+        "write_file", {"path": str(outside), "content": "secret"}, confirm
+    )
+    traversal = await registry.call(
+        "write_file", {"path": "../outside-written.txt", "content": "secret"}, confirm
+    )
+
+    assert result == f"Path outside workspace: {outside}"
+    assert traversal == "Path outside workspace: ../outside-written.txt"
+    assert not outside.exists()
+
+
+async def test_write_respects_size_limit(tmp_path: Path) -> None:
+    registry = write_registry_for(tmp_path, max_file_bytes=5)
+
+    result = await registry.call(
+        "write_file", {"path": "big.txt", "content": "0123456789"}, confirm
+    )
+
+    assert result.startswith("File too large")
+    assert not (tmp_path / "big.txt").exists()
+
+
+async def test_write_creates_parent_directories(tmp_path: Path) -> None:
+    result = await write_registry_for(tmp_path).call(
+        "write_file", {"path": "nested/dir/note.txt", "content": "hello"}, confirm
+    )
+
+    assert result.startswith("Wrote")
+    assert (tmp_path / "nested" / "dir" / "note.txt").read_text(encoding="utf-8") == (
+        "hello"
+    )
 
 
 async def test_tools_run_without_confirmation(tmp_path: Path) -> None:

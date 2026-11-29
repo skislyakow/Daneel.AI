@@ -21,7 +21,7 @@ from daneel.i18n import (
 )
 from daneel.storage import SessionStore
 from daneel.tools import ToolRegistry
-from daneel.tools.filesystem import create_filesystem_tools
+from daneel.tools.filesystem import create_filesystem_tools, create_write_tools
 from daneel.tools.weather import create_weather_tool
 from daneel.tui import DaneelApp
 
@@ -145,6 +145,8 @@ def main() -> None:
     tools = [create_weather_tool()]
     if settings.enable_fs_tools:
         tools.extend(create_filesystem_tools(settings.workspace))
+    if settings.enable_write_tools:
+        tools.extend(create_write_tools(settings.workspace))
     conversation = Conversation(
         OllamaClient.from_settings(settings),
         tools=ToolRegistry(tools),
