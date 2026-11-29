@@ -137,7 +137,7 @@ The terminal font is controlled by your terminal emulator, not by the applicatio
 
 The tool enabled by default is `get_weather`, which looks up a city and returns its daily forecast from the free Open-Meteo APIs (no API key). Set `DANEEL_ENABLE_FS_TOOLS=1` to add two read-only tools: `list_directory` and `read_file`. Set `DANEEL_ENABLE_WRITE_TOOLS=1` to add `write_file` and `append_file`: they stay inside `DANEEL_WORKSPACE` (the current directory by default), cap content at 64 KB, and **require confirmation** before every call. Paths resolving outside the workspace are rejected. Deleting, renaming, and command execution are not included.
 
-Bundled tools run **without a confirmation dialog**. The registry still supports `requires_confirmation=True` for future tools that need it, and both interfaces keep confirmation callbacks for that case. The original design and its tickets live in `.scratch/tool-confirmation/`.
+Read-only bundled tools run **without a confirmation dialog**. Write tools are the exception: their dialog shows the target path and a truncated, line-broken content preview before you approve. The registry still supports `requires_confirmation=True` for any tool that needs it, and both interfaces keep confirmation callbacks for that case. The original design and its tickets live in `.scratch/tool-confirmation/`.
 
 For example, ask «какой прогноз погоды в Острогожске на завтра?» — the agent will call `get_weather` and answer using the returned forecast. Tool calling needs a model that supports it: `qwen3.5:4b` works reliably, while the light `qwen2.5:1.5b` often ignores tools. The router sends tool requests to the heavy model automatically; the default model is `qwen3.5:4b` (also set in `.env`).
 

@@ -26,7 +26,7 @@ def cli_confirmation(
     """Build a confirmation callback that asks in the plain-text interface."""
 
     async def confirm(name: str, arguments: Arguments) -> bool:
-        rendered = render_arguments(arguments)
+        rendered = render_arguments(arguments, language)
         prompt = t(
             language, "cli_confirm_prompt", name=name, arguments=rendered
         )

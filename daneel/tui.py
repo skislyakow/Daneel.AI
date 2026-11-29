@@ -363,7 +363,7 @@ class DaneelApp(App[None]):
 
     async def confirm_tool_call(self, name: str, arguments: Arguments) -> bool:
         """Ask the user in a modal whether the tool call may run."""
-        rendered = render_arguments(arguments)
+        rendered = render_arguments(arguments, self.lang)
         question = t(
             self.lang, "confirm_tool_question", name=name, arguments=rendered
         )

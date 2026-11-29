@@ -1,8 +1,33 @@
 import pytest
 
 from daneel.cli import cli_confirmation
-from daneel.confirmation import install_confirmation
+from daneel.confirmation import install_confirmation, render_arguments
 from daneel.core import Conversation
+
+
+def test_write_arguments_render_as_readable_preview() -> None:
+    rendered = render_arguments(
+        {"path": "notes.txt", "content": "line one\nline two"}, "en"
+    )
+
+    assert "Path: notes.txt" in rendered
+    assert "Content preview:" in rendered
+    assert "line one\nline two" in rendered
+    assert "\\n" not in rendered
+
+
+def test_long_preview_is_truncated() -> None:
+    rendered = render_arguments(
+        {"path": "notes.md", "content": "x" * 500}, "ru"
+    )
+
+    assert "Путь: notes.md" in rendered
+    assert "обрезано" in rendered
+    assert rendered.count("x") == 400
+
+
+def test_non_write_arguments_stay_as_json() -> None:
+    assert '"value": "hi"' in render_arguments({"value": "hi"}, "en")
 
 
 @pytest.mark.parametrize(
