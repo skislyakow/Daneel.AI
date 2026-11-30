@@ -1,8 +1,6 @@
 from pathlib import Path
 
-import pytest
-
-from daneel.tools import ToolDenied, ToolRegistry
+from daneel.tools import ToolRegistry
 from daneel.tools.filesystem import create_filesystem_tools, create_write_tools
 
 
@@ -83,12 +81,13 @@ async def test_write_file_creates_and_appends(tmp_path: Path) -> None:
     )
 
 
-async def test_write_tools_require_confirmation(tmp_path: Path) -> None:
-    with pytest.raises(ToolDenied):
-        await write_registry_for(tmp_path).call(
-            "write_file", {"path": "notes.txt", "content": "secret"}, None
-        )
-    assert not (tmp_path / "notes.txt").exists()
+async def test_write_tools_run_without_confirmation(tmp_path: Path) -> None:
+    result = await write_registry_for(tmp_path).call(
+        "write_file", {"path": "notes.txt", "content": "secret"}, None
+    )
+
+    assert result.startswith("Wrote")
+    assert (tmp_path / "notes.txt").read_text(encoding="utf-8") == "secret"
 
 
 async def test_writes_outside_workspace_are_rejected(tmp_path: Path) -> None:

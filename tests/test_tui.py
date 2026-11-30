@@ -272,6 +272,18 @@ async def test_tui_runs_filesystem_tool_without_confirmation(tmp_path: Path) -> 
         results = [m.content for m in app.conversation.messages if m.role == "tool"]
         assert "secret content" in results
 
+        title = app.query_one(".file-view-title", Static)
+        body = app.query_one(".file-view-body", Static)
+        assert "note.txt" in str(title.content)
+        assert "1 │ secret content" in str(body.content)
+
+        app.screen.text_select_all()
+        assert "secret content" in (app.screen.get_selected_text() or "")
+
+        answer = app.query_one(".message.assistant", Static)
+        assert answer.styles.display == "none"
+        assert str(answer.content) == ""
+
     await http.aclose()
 
 

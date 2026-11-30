@@ -20,6 +20,9 @@ def test_router_prefers_heavy_model_for_tools_and_complex_tasks() -> None:
     assert router.choose("что в текущей директории?") == HEAVY_MODEL
     assert router.choose("где мы находимся?") == HEAVY_MODEL
     assert router.choose("pwd") == HEAVY_MODEL
+    assert router.choose("еще раз покажи") == HEAVY_MODEL
+    assert router.choose("а теперь ck.txt") == HEAVY_MODEL
+    assert router.choose("еще раз содержимое") == HEAVY_MODEL
     assert router.choose("у тебя есть функционал смены модели?") == HEAVY_MODEL
 
 

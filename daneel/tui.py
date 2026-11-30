@@ -24,7 +24,14 @@ from .clipboard import read_text
 from .commands import COMMANDS, Command, MenuEntry, command_named, matching_commands
 from .config import ModelMode, PreferencesStore
 from .confirmation import install_confirmation, render_arguments
-from .core import Conversation, Message as ChatMessage, OllamaError
+from .core import (
+    Conversation,
+    Message as ChatMessage,
+    OllamaError,
+    TextChunk,
+    ToolCalls,
+    ToolResultEvent,
+)
 from .router import ModelRouter
 from .i18n import (
     ReplyLanguage,
@@ -265,6 +272,21 @@ class DaneelApp(App[None]):
         height: 1;
         margin: 0 0 1 2;
         color: $warning;
+    }
+    .file-view {
+        width: 100%;
+        height: auto;
+        margin: 0 0 1 2;
+        padding: 0 1;
+        border: round $primary;
+    }
+    .file-view-title {
+        height: 1;
+        color: $primary;
+        text-style: bold;
+    }
+    .file-view-body {
+        height: auto;
     }
     #workspace {
         height: 1;
@@ -993,6 +1015,23 @@ class DaneelApp(App[None]):
         self._thinking_widget = None
         return elapsed
 
+    async def _render_file_view(
+        self, log: VerticalScroll, tool_name: str, result: str, path: str
+    ) -> None:
+        """Show tool output as a bordered, line-numbered file view."""
+        key = "dir_view_title" if tool_name == "list_directory" else "file_view_title"
+        body = Text()
+        for number, line in enumerate(result.splitlines(), start=1):
+            body.append(f"{number:>3} │ ", style="dim")
+            body.append(line)
+            body.append("\n")
+        container = Vertical(classes="file-view")
+        await log.mount(container)
+        await container.mount(
+            Static(t(self.lang, key, path=path), classes="file-view-title")
+        )
+        await container.mount(Static(body, classes="file-view-body"))
+
     async def send(self, text: str) -> None:
         """Send a message and render the streaming answer."""
         self.conversation.select_model(text)
@@ -1014,22 +1053,53 @@ class DaneelApp(App[None]):
         log.scroll_end(animate=False)
 
         received = ""
+        pending_paths: dict[str, str] = {}
+        file_panel_shown = False
+        last_file_result = ""
+        file_tools = {"read_file", "write_file", "append_file", "list_directory"}
         try:
-            async for chunk in self.conversation.stream_answer(text):
-                received += chunk
-                answer.update(escape(received))
-                if self._follow_output:
-                    log.scroll_end(animate=False)
+            async for event in self.conversation.stream_events(text):
+                if isinstance(event, TextChunk):
+                    received += event.text
+                    if not file_panel_shown:
+                        answer.update(escape(received))
+                        if self._follow_output:
+                            log.scroll_end(animate=False)
+                elif isinstance(event, ToolCalls):
+                    for call in event.calls:
+                        name = str(call.get("name", ""))
+                        arguments = call.get("arguments") or {}
+                        if name in file_tools and isinstance(arguments, dict):
+                            pending_paths[name] = str(
+                                arguments.get("path", ".") or "."
+                            )
+                elif isinstance(event, ToolResultEvent) and event.name in file_tools:
+                    await self._render_file_view(
+                        log,
+                        event.name,
+                        event.result,
+                        pending_paths.get(event.name, event.name),
+                    )
+                    file_panel_shown = True
+                    last_file_result = event.result
+                    answer.update("")
+                    answer.styles.display = "none"
+                    if self._follow_output:
+                        log.scroll_end(animate=False)
         except OllamaError as exc:
             message = t(self.lang, exc.message_key, detail=exc.detail)
+            answer.styles.display = "block"
             self._transcript.append(f"{t(self.lang, 'error_prefix')}: {message}")
             answer.update(
                 f"[bold red]{t(self.lang, 'error_prefix')}:[/] {escape(message)}"
             )
             answer.set_class(True, "error")
         else:
-            self._transcript.append(received)
-            self._last_answer = received
+            if file_panel_shown:
+                self._last_answer = last_file_result
+            else:
+                self._transcript.append(received)
+                self._last_answer = received
             if self.current_session_id is None:
                 self.current_session_id = self.store.create_session(
                     text.replace("\n", " ")[:40],

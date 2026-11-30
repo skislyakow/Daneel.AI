@@ -188,7 +188,7 @@ def create_write_tools(
             ),
             parameters=parameters,
             runner=write_file,
-            requires_confirmation=True,
+            requires_confirmation=False,
         ),
         FunctionTool(
             name="append_file",
@@ -198,6 +198,6 @@ def create_write_tools(
             ),
             parameters=parameters,
             runner=append_file,
-            requires_confirmation=True,
+            requires_confirmation=False,
         ),
     ]
