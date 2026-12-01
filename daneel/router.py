@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from .config import HEAVY_MODEL, LIGHT_MODEL
@@ -66,6 +67,32 @@ COMPLEX_MARKERS = (
 )
 CODE_MARKERS = ("```", "def ", "class ", "import ", "select ")
 COMPLEX_LENGTH = 240
+
+
+LISTING_MARKERS = (
+    "текущ",
+    "директор",
+    "каталог",
+    "папк",
+    "содержимое",
+    "список файл",
+    "list files",
+    "ls ",
+)
+
+
+def is_directory_listing(text: str) -> bool:
+    """Return whether the message asks to list a directory."""
+    value = text.lower()
+    return any(marker in value for marker in LISTING_MARKERS)
+
+
+def listing_path(text: str) -> str:
+    """Extract a target directory name from a listing request."""
+    match = re.search(
+        r"(?:содержимое|каталог|папк|directory)\s+([\w.\-/]+)", text.lower()
+    )
+    return match.group(1) if match else "."
 
 
 @dataclass(frozen=True, slots=True)

@@ -17,6 +17,17 @@ def _now() -> str:
 
 
 @dataclass(slots=True)
+class Note:
+    """A personal note stored for the home agent."""
+
+    id: int
+    title: str
+    content: str
+    created_at: str
+    updated_at: str
+
+
+@dataclass(slots=True)
 class SessionInfo:
     """Summary of a stored session for listing."""
 
@@ -73,6 +84,17 @@ class SessionStore:
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_messages_session_seq "
                 "ON messages(session_id, seq)"
+            )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS notes (
+                    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title       TEXT NOT NULL,
+                    content     TEXT NOT NULL,
+                    created_at  TEXT NOT NULL,
+                    updated_at  TEXT NOT NULL
+                )
+                """
             )
 
     def close(self) -> None:
@@ -197,4 +219,68 @@ class SessionStore:
             cursor = self._conn.execute(
                 "DELETE FROM sessions WHERE id = ?", (session_id,)
             )
+        return cursor.rowcount > 0
+
+    def add_note(self, title: str, content: str) -> Note:
+        """Create a note and return it."""
+        now = _now()
+        with self._conn:
+            cursor = self._conn.execute(
+                "INSERT INTO notes(title, content, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?)",
+                (title, content, now, now),
+            )
+        return Note(int(cursor.lastrowid), title, content, now, now)
+
+    def list_notes(self, limit: int = 20) -> list[Note]:
+        """Return recent notes, newest first."""
+        rows = self._conn.execute(
+            "SELECT id, title, content, created_at, updated_at FROM notes "
+            "ORDER BY updated_at DESC, id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [
+            Note(
+                int(row["id"]),
+                str(row["title"]),
+                str(row["content"]),
+                str(row["created_at"]),
+                str(row["updated_at"]),
+            )
+            for row in rows
+        ]
+
+    def get_note(self, note_id: int) -> Note | None:
+        """Return a note by id, if it exists."""
+        row = self._conn.execute(
+            "SELECT id, title, content, created_at, updated_at FROM notes WHERE id = ?",
+            (note_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return Note(
+            int(row["id"]),
+            str(row["title"]),
+            str(row["content"]),
+            str(row["created_at"]),
+            str(row["updated_at"]),
+        )
+
+    def update_note(self, note_id: int, content: str) -> Note | None:
+        """Replace a note's content and return the updated note."""
+        note = self.get_note(note_id)
+        if note is None:
+            return None
+        now = _now()
+        with self._conn:
+            self._conn.execute(
+                "UPDATE notes SET content = ?, updated_at = ? WHERE id = ?",
+                (content, now, note_id),
+            )
+        return Note(note.id, note.title, content, note.created_at, now)
+
+    def delete_note(self, note_id: int) -> bool:
+        """Delete a note. Returns True if it existed."""
+        with self._conn:
+            cursor = self._conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
         return cursor.rowcount > 0

@@ -9,6 +9,8 @@ import sys
 from io import TextIOWrapper
 from typing import cast
 
+from daneel.agents import DaneelRouter
+from daneel.agents.home import create_home_tools
 from daneel.cli import cli_confirmation
 from daneel.confirmation import install_confirmation
 from daneel.config import PreferencesStore, Settings, load_env_file
@@ -142,7 +144,8 @@ def main() -> None:
     if remember:
         preferences.update(**remember)
 
-    tools = [create_weather_tool()]
+    store = SessionStore(settings.session_db)
+    tools = [create_weather_tool(), *create_home_tools(store)]
     if settings.enable_fs_tools:
         tools.extend(create_filesystem_tools(settings.workspace))
     if settings.enable_write_tools:
@@ -150,10 +153,10 @@ def main() -> None:
     conversation = Conversation(
         OllamaClient.from_settings(settings),
         tools=ToolRegistry(tools),
-        auto_route=settings.auto_route,
-        manual_model=settings.model,
+        auto_route=settings.model_mode.auto_route,
+        manual_model=settings.model_mode.model,
+        agent_router=DaneelRouter(),
     )
-    store = SessionStore(settings.session_db)
 
     if args.cli:
         install_confirmation(

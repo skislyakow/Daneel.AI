@@ -1,5 +1,5 @@
 from daneel.config import HEAVY_MODEL, LIGHT_MODEL
-from daneel.router import ModelRouter
+from daneel.router import ModelRouter, listing_path
 
 
 def test_router_prefers_light_model_for_simple_chat() -> None:
@@ -7,6 +7,11 @@ def test_router_prefers_light_model_for_simple_chat() -> None:
 
     assert router.choose("Привет!") == LIGHT_MODEL
     assert router.choose("Скажи коротко, что такое Python") == LIGHT_MODEL
+
+
+def test_listing_path_extraction() -> None:
+    assert listing_path("Покажи содержимое Downloads") == "downloads"
+    assert listing_path("что в текущей директории?") == "."
 
 
 def test_router_prefers_heavy_model_for_tools_and_complex_tasks() -> None:

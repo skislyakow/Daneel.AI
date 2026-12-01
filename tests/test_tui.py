@@ -86,7 +86,37 @@ async def test_chat_messages_have_no_speaker_labels() -> None:
         await pilot.pause(0.2)
 
         assert app.query_one(".message.user", Static).content == "привет"
-        assert app.query_one(".message.assistant", Static).content == "Привет!"
+        assert str(app.query_one(".message.assistant", Static).content.plain) == "Привет!"
+
+    await http.aclose()
+
+
+async def test_assistant_markdown_bold_is_rendered() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.dumps(
+            {
+                "message": {
+                    "role": "assistant",
+                    "content": "**жирный** текст",
+                },
+                "done": True,
+            },
+            ensure_ascii=False,
+        )
+        return httpx.Response(200, text=body + "\n")
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    app = DaneelApp(Conversation(OllamaClient(client=http)))
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"привет")
+        await pilot.press("enter")
+        await pilot.pause(0.2)
+
+        content = app.query_one(".message.assistant", Static).content
+        assert "**" not in content.plain
+        assert "жирный" in content.plain
+        assert any("bold" in str(span.style) for span in content.spans if span.style)
 
     await http.aclose()
 
@@ -283,6 +313,58 @@ async def test_tui_runs_filesystem_tool_without_confirmation(tmp_path: Path) -> 
         answer = app.query_one(".message.assistant", Static)
         assert answer.styles.display == "none"
         assert str(answer.content) == ""
+
+    await http.aclose()
+
+
+async def test_directory_listing_is_rendered_as_table(tmp_path: Path) -> None:
+    (tmp_path / "notes.txt").write_text("x", encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    list_directory = create_filesystem_tools(tmp_path)[0]
+    requests: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        if len(requests) == 1:
+            body = json.dumps(
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "call",
+                                "function": {
+                                    "name": "list_directory",
+                                    "arguments": {"path": "."},
+                                },
+                            }
+                        ],
+                    },
+                    "done": True,
+                }
+            )
+        else:
+            body = json.dumps(
+                {"message": {"role": "assistant", "content": "Готово"}, "done": True},
+                ensure_ascii=False,
+            )
+        return httpx.Response(200, text=body + "\n")
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    app = DaneelApp(
+        Conversation(OllamaClient(client=http), tools=ToolRegistry([list_directory]))
+    )
+
+    async with app.run_test() as pilot:
+        await asyncio.create_task(app.send("список файлов"))
+
+        plain = app.query_one(".file-view-body", Static).content.plain
+        lines = plain.splitlines()
+        assert "TYPE" in lines[0]
+        assert "NAME" in lines[0]
+        assert "SIZE" in lines[0]
+        assert any("notes.txt" in line and "file" in line for line in lines)
 
     await http.aclose()
 
@@ -841,6 +923,21 @@ async def test_manual_scroll_disables_follow_and_latest_restores() -> None:
         await pilot.pause()
         assert app._follow_output is True
         assert log.is_vertical_scroll_end
+
+    await http.aclose()
+
+
+async def test_active_agent_is_visible_in_status() -> None:
+    http = mock_http()
+    app = DaneelApp(Conversation(OllamaClient(client=http)))
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"запомни встречу")
+        await pilot.press("enter")
+        await pilot.pause(0.2)
+
+        assert app.conversation.active_agent.name == "home"
+        assert "home" in str(app.query_one("#workspace", Static).content)
 
     await http.aclose()
 
