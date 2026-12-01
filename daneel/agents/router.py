@@ -19,6 +19,23 @@ HOME_AGENT = Agent(
         "keep a note, or recall a note, use the note tools."
     ),
 )
+CORP_AGENT = Agent(
+    name="corp",
+    description="Work tasks: log analysis and documents",
+    system_prompt=(
+        "You are Daneel_Worker_Corp. For log questions, use the log tools "
+        "instead of reading a whole file."
+    ),
+)
+
+CORP_MARKERS = (
+    "лог",
+    "log",
+    "журнал",
+    "ошибк",
+    "error",
+    "warn",
+)
 
 HOME_MARKERS = (
     "запомни",
@@ -39,10 +56,13 @@ class DaneelRouter:
 
     general: Agent = GENERAL_AGENT
     home: Agent = HOME_AGENT
+    corp: Agent = CORP_AGENT
 
     def route(self, text: str) -> Agent:
-        """Return the home agent for note requests, otherwise the general agent."""
+        """Return the role matching the message, or the general agent."""
         value = text.lower()
+        if any(marker in value for marker in CORP_MARKERS):
+            return self.corp
         if any(marker in value for marker in HOME_MARKERS):
             return self.home
         return self.general

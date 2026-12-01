@@ -10,6 +10,7 @@ from io import TextIOWrapper
 from typing import cast
 
 from daneel.agents import DaneelRouter
+from daneel.agents.corp import create_corp_tools
 from daneel.agents.home import create_home_tools
 from daneel.cli import cli_confirmation
 from daneel.confirmation import install_confirmation
@@ -145,7 +146,11 @@ def main() -> None:
         preferences.update(**remember)
 
     store = SessionStore(settings.session_db)
-    tools = [create_weather_tool(), *create_home_tools(store)]
+    tools = [
+        create_weather_tool(),
+        *create_home_tools(store),
+        *create_corp_tools(settings.workspace),
+    ]
     if settings.enable_fs_tools:
         tools.extend(create_filesystem_tools(settings.workspace))
     if settings.enable_write_tools:

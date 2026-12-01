@@ -1,4 +1,4 @@
-from daneel.agents import DaneelRouter, GENERAL_AGENT, HOME_AGENT
+from daneel.agents import CORP_AGENT, DaneelRouter, GENERAL_AGENT, HOME_AGENT
 from daneel.config import HEAVY_MODEL
 from daneel.core import Conversation, OllamaClient
 
@@ -18,6 +18,13 @@ def test_home_agent_forces_heavy_model() -> None:
 
     assert conversation.active_agent == HOME_AGENT
     assert conversation.client.model == HEAVY_MODEL
+
+
+def test_router_routes_log_questions_to_corp() -> None:
+    router = DaneelRouter()
+
+    assert router.route("найди ошибки в app.log") == CORP_AGENT
+    assert router.route("покажи warnings в журнале") == CORP_AGENT
 
 
 def test_router_routes_other_messages_to_general() -> None:
