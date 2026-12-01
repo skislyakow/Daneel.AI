@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 from typing import cast
@@ -48,6 +49,14 @@ from .tools import Arguments
 
 RIGHT_BUTTON = 3
 SPINNER_FRAMES = ("◌", "◍", "◉", "●", "◉", "◍")
+
+
+def assistant_text(value: str) -> Text:
+    """Render common markdown emphasis from model output as rich text."""
+    escaped = value.replace("[", "\\[")
+    escaped = re.sub(r"\*\*(.+?)\*\*", r"[bold]\1[/]", escaped)
+    escaped = re.sub(r"`([^`\n]+)`", r"[cyan]\1[/]", escaped)
+    return Text.from_markup(escaped)
 DELETE_ICON = "✕"
 
 
@@ -425,6 +434,7 @@ class DaneelApp(App[None]):
                         self.lang,
                         "router_auto" if self.model_mode.auto_route else "router_manual",
                     ),
+                    agent=self.conversation.active_agent.name,
                 )
             )
 
@@ -502,7 +512,7 @@ class DaneelApp(App[None]):
                 self._transcript.append(message.content)
             elif message.role == "assistant" and message.content:
                 await log.mount(
-                    Static(escape(message.content), classes="message assistant")
+                    Static(assistant_text(message.content), classes="message assistant")
                 )
                 self._transcript.append(message.content)
                 self._last_answer = message.content
@@ -1018,13 +1028,38 @@ class DaneelApp(App[None]):
     async def _render_file_view(
         self, log: VerticalScroll, tool_name: str, result: str, path: str
     ) -> None:
-        """Show tool output as a bordered, line-numbered file view."""
+        """Show tool output as a bordered file or directory table."""
         key = "dir_view_title" if tool_name == "list_directory" else "file_view_title"
         body = Text()
-        for number, line in enumerate(result.splitlines(), start=1):
-            body.append(f"{number:>3} │ ", style="dim")
-            body.append(line)
-            body.append("\n")
+        if tool_name == "list_directory":
+            rows: list[tuple[str, str, str]] = []
+            for line in result.splitlines():
+                parts = line.split()
+                if len(parts) >= 3 and parts[-1].isdigit():
+                    rows.append((parts[0], " ".join(parts[1:-1]), parts[-1]))
+                else:
+                    rows.append(("", line, ""))
+            kind_width = max(4, *(len(kind) for kind, _, _ in rows))
+            name_width = min(40, max(4, *(len(name) for _, name, _ in rows)))
+            size_width = max(4, *(len(size) for _, _, size in rows))
+            header = (
+                f"{'':>3} │ {t(self.lang, 'table_type'):<{kind_width}}  "
+                f"{t(self.lang, 'table_name'):<{name_width}}  "
+                f"{t(self.lang, 'table_size'):>{size_width}}"
+            )
+            body.append(header + "\n", style="bold")
+            body.append("-" * len(header) + "\n", style="dim")
+            for number, (kind, name, size) in enumerate(rows, start=1):
+                body.append(
+                    f"{number:>3} │ {kind:<{kind_width}}  "
+                    f"{name[:name_width]:<{name_width}}  "
+                    f"{size:>{size_width}}\n"
+                )
+        else:
+            for number, line in enumerate(result.splitlines(), start=1):
+                body.append(f"{number:>3} │ ", style="dim")
+                body.append(line)
+                body.append("\n")
         container = Vertical(classes="file-view")
         await log.mount(container)
         await container.mount(
@@ -1062,7 +1097,7 @@ class DaneelApp(App[None]):
                 if isinstance(event, TextChunk):
                     received += event.text
                     if not file_panel_shown:
-                        answer.update(escape(received))
+                        answer.update(assistant_text(received))
                         if self._follow_output:
                             log.scroll_end(animate=False)
                 elif isinstance(event, ToolCalls):

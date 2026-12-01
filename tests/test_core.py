@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -17,6 +18,7 @@ from daneel.core import (
 )
 from daneel.i18n import DEFAULT_REPLY_LANGUAGE, build_system_prompt
 from daneel.tools import FunctionTool, ToolRegistry
+from daneel.tools.filesystem import create_filesystem_tools
 
 
 def streaming_response(chunks: list[dict]) -> httpx.Response:
@@ -408,3 +410,56 @@ async def test_tool_result_round_uses_heavy_model() -> None:
     assert len(seen) == 2
     assert seen[1]["model"] == config.HEAVY_MODEL
     assert conversation.client.model == config.LIGHT_MODEL
+
+@pytest.mark.asyncio
+async def test_directory_listing_is_forced_without_model_call(tmp_path: Path) -> None:
+    (tmp_path / "notes.txt").write_text("x", encoding="utf-8")
+    http = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda request: pytest.fail("model should not be called")
+        )
+    )
+    conversation = Conversation(
+        OllamaClient(client=http), tools=ToolRegistry(create_filesystem_tools(tmp_path))
+    )
+
+    events = [
+        event async for event in conversation.stream_events("что в текущей директории?")
+    ]
+
+    assert len(events) == 1
+    assert isinstance(events[0], ToolResultEvent)
+    assert events[0].name == "list_directory"
+    assert "notes.txt" in events[0].result
+    await http.aclose()
+
+@pytest.mark.asyncio
+async def test_listing_request_uses_named_directory(tmp_path: Path) -> None:
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+    (downloads / "archive.zip").write_text("x", encoding="utf-8")
+    http = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda request: pytest.fail("model should not be called")
+        )
+    )
+    conversation = Conversation(
+        OllamaClient(client=http), tools=ToolRegistry(create_filesystem_tools(tmp_path))
+    )
+
+    events = [
+        event async for event in conversation.stream_events("Покажи содержимое Downloads")
+    ]
+
+    assert len(events) == 1
+    assert isinstance(events[0], ToolResultEvent)
+    assert "archive.zip" in events[0].result
+    await http.aclose()
+
+def test_limited_tool_result_keeps_context_small() -> None:
+    from daneel.core import _limited_tool_result
+
+    result = _limited_tool_result("x" * 20_000)
+
+    assert len(result) < 20_000
+    assert "truncated" in result

@@ -10,12 +10,24 @@ from typing import Any, Literal
 import httpx
 
 from . import config
+from .agents import DaneelRouter
 from .config import Settings
 from .i18n import DEFAULT_REPLY_LANGUAGE, build_system_prompt
-from .router import ModelRouter
+from .router import ModelRouter, is_directory_listing, listing_path
 from .tools import Confirm, ToolError, ToolRegistry
 
 MAX_TOOL_ROUNDS = 5
+MAX_TOOL_RESULT_FOR_MODEL = 6000
+
+
+def _limited_tool_result(result: str) -> str:
+    """Keep the model's copy of a tool result within a sane context size."""
+    if len(result) <= MAX_TOOL_RESULT_FOR_MODEL:
+        return result
+    return (
+        result[:MAX_TOOL_RESULT_FOR_MODEL]
+        + f"\n... truncated ({len(result) - MAX_TOOL_RESULT_FOR_MODEL} chars)"
+    )
 
 Role = Literal["system", "user", "assistant", "tool"]
 
@@ -265,6 +277,7 @@ class Conversation:
         router: ModelRouter | None = None,
         auto_route: bool = config.DEFAULT_AUTO_ROUTE,
         manual_model: str | None = None,
+        agent_router: DaneelRouter | None = None,
     ) -> None:
         self.client = client or OllamaClient()
         self.tools = tools or ToolRegistry()
@@ -272,6 +285,9 @@ class Conversation:
         self.router = router or ModelRouter()
         self.auto_route = auto_route
         self.manual_model = manual_model or self.client.model
+        self.agent_router = agent_router or DaneelRouter()
+        self.base_system_prompt = self.client.system_prompt
+        self.active_agent = self.agent_router.general
         self.messages: list[Message] = []
         if tools is not None:
             self.client.tools = self.tools.as_schema()
@@ -281,9 +297,15 @@ class Conversation:
         self.messages.clear()
 
     def select_model(self, text: str) -> None:
-        """Choose the model for a message for both interfaces."""
+        """Choose the model and agent profile for a message."""
         self.client.model = self.router.choose(
             text, auto_route=self.auto_route, manual_model=self.manual_model
+        )
+        self.active_agent = self.agent_router.route(text)
+        if self.active_agent.name != "general":
+            self.client.model = config.HEAVY_MODEL
+        self.client.system_prompt = (
+            f"{self.base_system_prompt} {self.active_agent.system_prompt}".strip()
         )
 
     def set_confirmation(self, confirm: Confirm | None) -> None:
@@ -300,6 +322,18 @@ class Conversation:
         """Run the chat loop, including tool calls and confirmations."""
         start_len = len(self.messages)
         self.messages.append(Message("user", user_text))
+        if is_directory_listing(user_text) and self.tools.get("list_directory"):
+            try:
+                result = await self.tools.call(
+                    "list_directory", {"path": listing_path(user_text)}, self.confirm
+                )
+            except ToolError as exc:
+                result = f"Error: {exc}"
+            self.messages.append(
+                Message("tool", _limited_tool_result(result), tool_name="list_directory")
+            )
+            yield ToolResultEvent("list_directory", result)
+            return
         all_text: list[str] = []
         base_model = self.client.model
         try:
@@ -350,7 +384,9 @@ class Conversation:
                         result = await self.tools.call(name, arguments, self.confirm)
                     except ToolError as exc:
                         result = f"Error: {exc}"
-                    self.messages.append(Message("tool", result, tool_name=name))
+                    self.messages.append(
+                        Message("tool", _limited_tool_result(result), tool_name=name)
+                    )
                     yield ToolResultEvent(name, result)
             else:
                 raise ToolRoundLimitError(str(MAX_TOOL_ROUNDS))
