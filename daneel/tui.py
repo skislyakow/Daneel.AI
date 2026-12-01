@@ -46,6 +46,7 @@ from .i18n import (
 from .storage import SessionStore
 from .theme import available_themes, register_themes
 from .tools import Arguments
+from .wttr import fetch_art
 
 RIGHT_BUTTON = 3
 SPINNER_FRAMES = ("◌", "◍", "◉", "●", "◉", "◍")
@@ -295,6 +296,21 @@ class DaneelApp(App[None]):
         text-style: bold;
     }
     .file-view-body {
+        height: auto;
+    }
+    .weather-view {
+        width: 100%;
+        height: auto;
+        margin: 0 0 1 2;
+        padding: 0 1;
+        border: round $success;
+    }
+    .weather-view-title {
+        height: 1;
+        color: $success;
+        text-style: bold;
+    }
+    .weather-view-body {
         height: auto;
     }
     #workspace {
@@ -1025,6 +1041,20 @@ class DaneelApp(App[None]):
         self._thinking_widget = None
         return elapsed
 
+    async def _render_weather_view(
+        self, log: VerticalScroll, location: str, art: str
+    ) -> None:
+        """Show wttr.in ASCII art in a bordered panel."""
+        container = Vertical(classes="weather-view")
+        await log.mount(container)
+        await container.mount(
+            Static(
+                t(self.lang, "weather_view_title", location=location),
+                classes="weather-view-title",
+            )
+        )
+        await container.mount(Static(art, classes="weather-view-body"))
+
     async def _render_file_view(
         self, log: VerticalScroll, tool_name: str, result: str, path: str
     ) -> None:
@@ -1089,6 +1119,7 @@ class DaneelApp(App[None]):
 
         received = ""
         pending_paths: dict[str, str] = {}
+        weather_location = ""
         file_panel_shown = False
         last_file_result = ""
         file_tools = {"read_file", "write_file", "append_file", "list_directory"}
@@ -1104,10 +1135,14 @@ class DaneelApp(App[None]):
                     for call in event.calls:
                         name = str(call.get("name", ""))
                         arguments = call.get("arguments") or {}
-                        if name in file_tools and isinstance(arguments, dict):
+                        if not isinstance(arguments, dict):
+                            continue
+                        if name in file_tools:
                             pending_paths[name] = str(
                                 arguments.get("path", ".") or "."
                             )
+                        elif name == "get_weather":
+                            weather_location = str(arguments.get("location", "") or "")
                 elif isinstance(event, ToolResultEvent) and event.name in file_tools:
                     await self._render_file_view(
                         log,
@@ -1121,6 +1156,14 @@ class DaneelApp(App[None]):
                     answer.styles.display = "none"
                     if self._follow_output:
                         log.scroll_end(animate=False)
+                elif isinstance(event, ToolResultEvent) and event.name == "get_weather":
+                    art = await fetch_art(weather_location, self.lang)
+                    if art:
+                        await self._render_weather_view(
+                            log, weather_location or "current location", art
+                        )
+                        if self._follow_output:
+                            log.scroll_end(animate=False)
         except OllamaError as exc:
             message = t(self.lang, exc.message_key, detail=exc.detail)
             answer.styles.display = "block"

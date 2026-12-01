@@ -24,7 +24,6 @@ from daneel.core import Conversation, Message, OllamaClient
 from daneel.i18n import STRINGS, build_system_prompt
 from daneel.theme import available_themes
 from daneel.tools import FunctionTool, ToolRegistry
-from daneel.tools import FunctionTool, ToolRegistry
 from daneel.tools.filesystem import create_filesystem_tools
 from daneel.tui import DaneelApp, PromptInput, SPINNER_FRAMES
 
@@ -1499,5 +1498,82 @@ async def test_escape_closes_choice_menu() -> None:
         await pilot.pause()
         assert popup.styles.display == "none"
         assert app.lang == "en"
+
+    await http.aclose()
+
+async def test_weather_panel_is_shown_alongside_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    called: list[tuple[str, str]] = []
+
+    async def fake_art(location: str, language: str) -> str:
+        called.append((location, language))
+        return "   \\  /   -6 C"
+
+    monkeypatch.setattr("daneel.tui.fetch_art", fake_art)
+
+    async def runner(arguments: dict) -> str:
+        return "Forecast data"
+
+    tool = FunctionTool(
+        name="get_weather",
+        description="Weather",
+        parameters={"type": "object", "properties": {}},
+        runner=runner,
+        requires_confirmation=False,
+    )
+    requests: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        if len(requests) == 1:
+            body = json.dumps(
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "call",
+                                "function": {
+                                    "name": "get_weather",
+                                    "arguments": {"location": "Острогожск"},
+                                },
+                            }
+                        ],
+                    },
+                    "done": True,
+                },
+                ensure_ascii=False,
+            )
+        else:
+            body = json.dumps(
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": "Прогноз готов",
+                    },
+                    "done": True,
+                },
+                ensure_ascii=False,
+            )
+        return httpx.Response(200, text=body + "\n")
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    app = DaneelApp(
+        Conversation(OllamaClient(client=http), tools=ToolRegistry([tool]))
+    )
+
+    async with app.run_test() as pilot:
+        await app.send("погода в Острогожске")
+
+        title = app.query_one(".weather-view-title", Static)
+        body = app.query_one(".weather-view-body", Static)
+        assert "Острогожск" in str(title.content)
+        assert "-6 C" in str(body.content)
+        assert called == [("Острогожск", "en")]
+        assert "Прогноз готов" in app.query_one(
+            ".message.assistant", Static
+        ).content.plain
 
     await http.aclose()

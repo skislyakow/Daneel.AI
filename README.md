@@ -135,7 +135,7 @@ The terminal font is controlled by your terminal emulator, not by the applicatio
 
 ## 🧰 Tools
 
-The tool enabled by default is `get_weather`, which looks up a city and returns its daily forecast from the free Open-Meteo APIs (no API key). Set `DANEEL_ENABLE_FS_TOOLS=1` to add two read-only tools: `list_directory` and `read_file`. Set `DANEEL_ENABLE_WRITE_TOOLS=1` to add `write_file` and `append_file`: they stay inside `DANEEL_WORKSPACE` (the current directory by default), cap content at 64 KB, and run without a confirmation dialog. Paths resolving outside the workspace are rejected. Deleting, renaming, and command execution are not included.
+The tool enabled by default is `get_weather`, which looks up a city and returns its daily forecast from the free Open-Meteo APIs (no API key). In the TUI the answer is accompanied by an ASCII weather panel from [wttr.in](https://wttr.in) (cached for 10 minutes, with `wttr.is` as a fallback); if the service is unavailable, the textual forecast remains. Set `DANEEL_ENABLE_FS_TOOLS=1` to add two read-only tools: `list_directory` and `read_file`. Set `DANEEL_ENABLE_WRITE_TOOLS=1` to add `write_file` and `append_file`: they stay inside `DANEEL_WORKSPACE` (the current directory by default), cap content at 64 KB, and run without a confirmation dialog. Paths resolving outside the workspace are rejected. Deleting, renaming, and command execution are not included.
 
 All bundled tools run **without a confirmation dialog**. The registry still supports `requires_confirmation=True` for any future tool that needs it, and both interfaces keep confirmation callbacks for that case. The original design and its tickets live in `.scratch/tool-confirmation/`.
 
@@ -170,6 +170,7 @@ The database path comes from `DANEEL_SESSION_DB` or the platform-specific user d
 * `daneel/agents/` — agent profiles, `DaneelRouter`, the home agent's note tools and the corp agent's log tools.
 * `daneel/cli.py` — plain-text confirmation prompt with injected input/output.
 * `daneel/confirmation.py` — shared confirmation wiring and argument rendering used by both interfaces.
+* `daneel/wttr.py` — ASCII weather art from wttr.in with caching and fallback.
 * `daneel/tools/` — tool contracts and registry; the extension point for agent operations. `tools/weather.py` provides the enabled-by-default `get_weather` tool; `tools/filesystem.py` adds opt-in read-only `list_directory`/`read_file` plus separately opt-in `write_file`/`append_file`, all bounded by the workspace. All bundled tools run without a confirmation dialog.
 * `daneel/tui.py` — thin Textual layer: chat log, input field, localized messages.
 * `main.py` — entry point; `--cli` selects the plain-text mode.
