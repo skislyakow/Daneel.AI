@@ -942,6 +942,21 @@ async def test_active_agent_is_visible_in_status() -> None:
     await http.aclose()
 
 
+async def test_corp_agent_is_visible_in_status() -> None:
+    http = mock_http()
+    app = DaneelApp(Conversation(OllamaClient(client=http)))
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"найди ошибки в app.log")
+        await pilot.press("enter")
+        await pilot.pause(0.2)
+
+        assert app.conversation.active_agent.name == "corp"
+        assert "corp" in str(app.query_one("#workspace", Static).content)
+
+    await http.aclose()
+
+
 async def test_workspace_is_always_visible(tmp_path: Path) -> None:
     http = mock_http()
     app = DaneelApp(Conversation(OllamaClient(client=http)), workspace=tmp_path)

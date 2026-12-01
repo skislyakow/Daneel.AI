@@ -11,12 +11,14 @@
 2. **Daneel_Worker_Home** — модуль для личного использования (заметки, напоминания).
 3. **Daneel_Worker_Corp** — модуль для работы (анализ логов, парсинг документов, генерация писем).
 
+Реализован первый срез corp-роли: профиль `CORP_AGENT` и инструменты `search_log`/`summarize_log` в `daneel/agents/corp.py`.
+
 Первый шаг сделан: `DaneelRouter` выбирает роль (`general`/`home`), а `Daneel_Worker_Home` хранит заметки в таблице `notes` той же SQLite-БД.
 
 ## 🗂️ Структура папок (MVP)
 * `main.py` — точка входа: запускает TUI или текстовый режим (`--cli`).
 * `daneel/core.py` — ядро: `OllamaClient` (потоковый `/api/chat`), `Conversation` (история) и цикл вызова инструментов.
-* `daneel/agents/` — профили агентов (`Agent`), `DaneelRouter` и инструменты `Daneel_Worker_Home`.
+* `daneel/agents/` — профили агентов (`Agent`), `DaneelRouter`, инструменты `Daneel_Worker_Home` и `Daneel_Worker_Corp`.
 * `daneel/clipboard.py` — чтение системного буфера с фолбэком на внутренний буфер приложения.
 * `daneel/commands.py` — реестр слеш-команд и их аргументов; используется всплывающей палитрой.
 * `daneel/storage.py` — SQLite-хранилище сессий: таблицы `sessions`, `messages` и `notes`, внешний ключ и индекс по порядку сообщений.

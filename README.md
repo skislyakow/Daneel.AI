@@ -167,7 +167,7 @@ The database path comes from `DANEEL_SESSION_DB` or the platform-specific user d
 * `daneel/i18n.py` — interface strings, language resolution, and system prompt assembly.
 * `daneel/storage.py` — SQLite session store; the only module that knows about the database.
 * `daneel/theme.py` — custom Daneel themes, theme resolution, and registration.
-* `daneel/agents/` — agent profiles, `DaneelRouter` and the home agent's note tools.
+* `daneel/agents/` — agent profiles, `DaneelRouter`, the home agent's note tools and the corp agent's log tools.
 * `daneel/cli.py` — plain-text confirmation prompt with injected input/output.
 * `daneel/confirmation.py` — shared confirmation wiring and argument rendering used by both interfaces.
 * `daneel/tools/` — tool contracts and registry; the extension point for agent operations. `tools/weather.py` provides the enabled-by-default `get_weather` tool; `tools/filesystem.py` adds opt-in read-only `list_directory`/`read_file` plus separately opt-in `write_file`/`append_file`, all bounded by the workspace. All bundled tools run without a confirmation dialog.
