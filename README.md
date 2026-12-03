@@ -169,11 +169,11 @@ The database path comes from `DANEEL_SESSION_DB` or the platform-specific user d
 * `daneel/i18n.py` — interface strings, language resolution, and system prompt assembly.
 * `daneel/storage.py` — SQLite session store; the only module that knows about the database.
 * `daneel/theme.py` — custom Daneel themes, theme resolution, and registration.
-* `daneel/agents/` — agent profiles, `DaneelRouter`, the home agent's note tools and the corp agent's log tools.
+* `daneel/agents/` — agent profiles, `DaneelRouter`, the home agent's note tools and the corp agent's log and document tools.
 * `daneel/cli.py` — plain-text confirmation prompt with injected input/output.
 * `daneel/confirmation.py` — shared confirmation wiring and argument rendering used by both interfaces.
 * `daneel/wttr.py` — ASCII weather art from wttr.in with caching and fallback.
-* `daneel/tools/` — tool contracts and registry; the extension point for agent operations. `tools/weather.py` provides the enabled-by-default `get_weather` tool; `tools/filesystem.py` adds opt-in read-only `list_directory`/`read_file` plus separately opt-in `write_file`/`append_file`, all bounded by the workspace. All bundled tools run without a confirmation dialog.
+* `daneel/tools/` — tool contracts and registry; the extension point for agent operations. `tools/weather.py` provides the enabled-by-default `get_weather` tool; `tools/filesystem.py` adds opt-in read-only `list_directory`/`read_file` plus separately opt-in `write_file`/`append_file`, all bounded by the workspace. All bundled tools run without a confirmation dialog. The corp agent's log tools work on any log file; its document tools accept `.md` and `.txt` files only.
 * `daneel/tui.py` — thin Textual layer: chat log, input field, localized messages.
 * `main.py` — entry point; `--cli` selects the plain-text mode.
 * `tests/` — core, config, i18n, theme, tools, storage, and TUI tests with a mock HTTP transport.
