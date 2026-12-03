@@ -58,6 +58,34 @@ def assistant_text(value: str) -> Text:
     escaped = re.sub(r"\*\*(.+?)\*\*", r"[bold]\1[/]", escaped)
     escaped = re.sub(r"`([^`\n]+)`", r"[cyan]\1[/]", escaped)
     return Text.from_markup(escaped)
+
+
+def safe_export_name(title: str, session_id: int) -> str:
+    """Build a safe Markdown filename from a session title."""
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", title).strip(" .")
+    cleaned = re.sub(r"-+", "-", cleaned)[:60].strip(" .-")
+    if not cleaned or cleaned.upper() in {
+        "CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
+        *(f"LPT{i}" for i in range(1, 10)),
+    }:
+        cleaned = f"session-{session_id}"
+    return f"{cleaned}.md"
+
+
+def unique_path(directory: Path, name: str) -> Path:
+    """Return a path that does not exist yet, adding a numeric suffix."""
+    candidate = directory / name
+    if not candidate.exists():
+        return candidate
+    stem, suffix = Path(name).stem, Path(name).suffix
+    index = 2
+    while True:
+        candidate = directory / f"{stem}-{index}{suffix}"
+        if not candidate.exists():
+            return candidate
+        index += 1
+
+
 DELETE_ICON = "✕"
 
 
@@ -360,6 +388,7 @@ class DaneelApp(App[None]):
         self._last_answer: str | None = None
         self._suggestions: list[Command] = []
         self._choices: list[MenuEntry] = []
+        self._search_choices: list[MenuEntry] = []
         self._active_command: Command | None = None
         self._info_menu: bool = False
         self._thinking_started: float | None = None
@@ -608,6 +637,74 @@ class DaneelApp(App[None]):
             ]
         )
 
+    @staticmethod
+    def _snippet(content: str, length: int = 80) -> str:
+        """Return a single-line preview of a stored message."""
+        text = " ".join(content.split())
+        return text if len(text) <= length else f"{text[: length - 1]}…"
+
+    async def _show_search_results(self, query: str) -> None:
+        """Show a palette of matching messages; Enter loads that session."""
+        command = command_named("find")
+        if command is None:
+            return
+        if not query or query.startswith("<"):
+            self._toast(t(self.lang, "usage_find"), severity="warning")
+            return
+        hits = self.store.search_messages(query, limit=50)
+        if not hits:
+            self._toast(t(self.lang, "search_empty", query=query), severity="warning")
+            return
+        self._search_choices = [
+            MenuEntry(
+                str(hit.session_id),
+                f"{hit.session_title} · {hit.seq}: {self._snippet(hit.content)}",
+            )
+            for hit in hits
+        ]
+        self._suggestions = []
+        self._active_command = command
+        self._choices = self._search_choices
+        self._render_menu(
+            [
+                (f"find-{index}", entry.value, entry.label, None)
+                for index, entry in enumerate(self._search_choices)
+            ]
+        )
+        self.query_one("#prompt", PromptInput).clear()
+
+    def _export_session(self, argument: str) -> None:
+        """Write the chosen session to a Markdown file in the workspace."""
+        if argument:
+            try:
+                session_id = int(argument.split()[0])
+            except ValueError:
+                self._toast(t(self.lang, "usage_export"), severity="warning")
+                return
+        else:
+            if self.current_session_id is None:
+                self._toast(t(self.lang, "usage_export"), severity="warning")
+                return
+            session_id = self.current_session_id
+        session = self.store.get_session(session_id)
+        if session is None:
+            self._toast(t(self.lang, "session_not_found", id=session_id), severity="warning")
+            return
+        content = self.store.export_session(session_id)
+        if content is None:
+            self._toast(t(self.lang, "session_not_found", id=session_id), severity="warning")
+            return
+        path = unique_path(self.workspace, safe_export_name(session.title, session_id))
+        try:
+            path.write_text(content, encoding="utf-8")
+        except OSError as exc:
+            self._toast(
+                t(self.lang, "export_failed", path=str(path), detail=str(exc)),
+                severity="error",
+            )
+            return
+        self._toast(t(self.lang, "export_written", id=session_id, path=str(path)))
+
     def _show_tools_menu(self) -> None:
         """List registered tools and whether they need confirmation."""
         rows = []
@@ -669,6 +766,8 @@ class DaneelApp(App[None]):
             ]
         if command.choices == "models":
             return self._model_choices or []
+        if command.choices == "search":
+            return self._search_choices
         return [
             MenuEntry(choice.value, t(self.lang, choice.label_key))
             for choice in (command.choices or ())
@@ -707,12 +806,12 @@ class DaneelApp(App[None]):
                 self._render_menu(
                     [
                         (
-                            f"choice-{entry.value}",
+                            f"choice-{index}",
                             entry.value,
                             entry.label,
                             entry.value if delete_ids else None,
                         )
-                        for entry in matches
+                        for index, entry in enumerate(matches)
                     ]
                 )
             else:
@@ -789,7 +888,7 @@ class DaneelApp(App[None]):
         command = self._active_command
         self._hide_suggestions()
         self.query_one("#prompt", PromptInput).clear()
-        if command.name == "sessions":
+        if command.name in ("sessions", "find"):
             await self._load_session(int(entry.value))
         else:
             await self.handle_command(f"/{command.name} {entry.value}")
@@ -890,6 +989,7 @@ class DaneelApp(App[None]):
         parts = text[1:].split()
         name = parts[0].lower() if parts else ""
         argument = parts[1].lower() if len(parts) > 1 else ""
+        raw_argument = " ".join(parts[1:])
 
         if name == "lang":
             if argument in {"en", "ru"}:
@@ -971,6 +1071,10 @@ class DaneelApp(App[None]):
             self._show_status_menu()
         elif name == "sessions":
             await self.show_menu("sessions")
+        elif name == "find":
+            await self._show_search_results(raw_argument)
+        elif name == "export":
+            self._export_session(raw_argument)
         elif name == "latest":
             await self.jump_to_latest()
         elif name == "new":

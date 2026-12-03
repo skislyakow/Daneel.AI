@@ -14,7 +14,7 @@
 - `uv run daneel` — TUI; `uv run daneel --cli` — простой текстовый режим.
 - `uv run daneel --lang ru --reply ru` — русский интерфейс и русские ответы агента.
 - `uv run daneel --theme dracula` — выбрать тему; в TUI — `/theme <имя>` или `/theme` для списка.
-- В TUI: `/sessions` открывает палитру сессий; Enter загружает выбранную, Delete или клик по значку ✕ справа удаляет с подтверждением. `/new` — новая сессия; `/tools` и `/status` открывают read-only палитры инструментов и настроек; палитра команд открывается по `/`, Escape её закрывает. Сайдбара нет, отдельных команд `/load` и `/help` нет.
+- В TUI: `/sessions` открывает палитру сессий; Enter загружает выбранную, Delete или клик по значку ✕ справа удаляет с подтверждением. `/find <запрос>` ищет по всем сообщениям и открывает палитру результатов (Enter загружает сессию); `/export [id]` пишет Markdown в рабочую директорию, не перезаписывая файлы. `/new` — новая сессия; `/tools` и `/status` открывают read-only палитры инструментов и настроек; палитра команд открывается по `/`, Escape её закрывает. Сайдбара нет, отдельных команд `/load` и `/help` нет.
 - `uv tool install --editable .` — глобальная команда `daneel` из любого каталога.
 
 ## Архитектура
@@ -23,7 +23,7 @@
 - Строки интерфейса, разрешение языка и системный промпт находятся в `daneel/i18n.py`.
 - Ответы Ollama потоковые (`stream: true`); новые адаптеры должны потреблять `Conversation.stream_answer()`.
 - Настройки окружения (`OLLAMA_BASE_URL`, `DANEEL_MODEL`, `DANEEL_WORKSPACE`, `DANEEL_LANG`, `DANEEL_REPLY`, `DANEEL_THEME`, `DANEEL_SESSION_DB`, `DANEEL_ENABLE_FS_TOOLS`, `DANEEL_ENABLE_WRITE_TOOLS`, `DANEEL_THINK`, `DANEEL_ROUTER`, `DANEEL_NUM_CTX`, `DANEEL_NUM_PREDICT`, `DANEEL_TEMPERATURE`, `DANEEL_KEEP_ALIVE`) собираются в `daneel/config.py`; CLI-флаги имеют приоритет. Локальный `.env` в корне проекта загружается автоматически, но реальные переменные окружения его перекрывают; `.env` в git не коммитится; в нём намеренно не задаётся `DANEEL_WORKSPACE`, чтобы рабочая директория была каталогом запуска. Язык интерфейса, язык ответов, тема, модель, режим думания и режим роутера сохраняются в `settings.json` из user config dir (`platformdirs`); изменения из TUI и явные env/CLI-значения перезаписывают файл. Модель, думание и роутер сгруппированы в `ModelMode` из `daneel/config.py`.
-- История сессий — в `daneel/storage.py` (SQLite); SQL только в этом модуле, автосохранение после каждого обмена.
+- История сессий — в `daneel/storage.py` (SQLite); SQL только в этом модуле, автосохранение после каждого обмена. Там же FTS5-индекс сообщений (с фолбэком на LIKE) и экспорт сессии в Markdown.
 - Темы описаны в `daneel/theme.py`: фирменные `daneel`/`daneel-light` плюс встроенные Textual. Шрифт задаёт терминал — приложение его не меняет.
 - Инструменты описаны в `daneel/tools/`; по умолчанию включён `tools/weather.py` (`get_weather`, Open-Meteo без ключа), при `DANEEL_ENABLE_FS_TOOLS=1` добавляются `tools/filesystem.py` (`list_directory`, `read_file`) — только чтение в границах workspace; при `DANEEL_ENABLE_WRITE_TOOLS=1` — `write_file` и `append_file`. Все встроенные инструменты выполняются без подтверждения (`requires_confirmation=False`); реестр сохраняет поддержку обязательного подтверждения для будущих инструментов. Реестр отклоняет вызов без подтверждения, если инструмент сам этого требует.
 - `DANEEL_WORKSPACE` — граница для файловых операций; по умолчанию это каталог запуска (`Path.cwd()`), а не папка с исходниками. Инструменты обязаны проверять `is_relative_to(workspace)` после `resolve()`.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -10,6 +11,9 @@ from pathlib import Path
 from typing import Sequence
 
 from .core import Message
+
+_TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
+_FTS_TRIGGERS = ("messages_ai", "messages_ad", "messages_au")
 
 
 def _now() -> str:
@@ -38,6 +42,17 @@ class SessionInfo:
     message_count: int
 
 
+@dataclass(frozen=True, slots=True)
+class SearchHit:
+    """A message that matched a full-text search query."""
+
+    session_id: int
+    session_title: str
+    seq: int
+    role: str
+    content: str
+
+
 class SessionStore:
     """A small SQLite-backed store for sessions and their messages."""
 
@@ -47,6 +62,7 @@ class SessionStore:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        self._fts_available = True
         self._initialize()
 
     def _initialize(self) -> None:
@@ -96,6 +112,43 @@ class SessionStore:
                 )
                 """
             )
+        self._initialize_fts()
+
+    def _initialize_fts(self) -> None:
+        """Build the full-text index, falling back to LIKE if unavailable."""
+        try:
+            with self._conn:
+                self._conn.execute(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5("
+                    "content, content='messages', content_rowid='id')"
+                )
+                self._conn.execute(
+                    "CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages "
+                    "BEGIN INSERT INTO messages_fts(rowid, content) "
+                    "VALUES (new.id, new.content); END"
+                )
+                self._conn.execute(
+                    "CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages "
+                    "BEGIN INSERT INTO messages_fts(messages_fts, rowid, content) "
+                    "VALUES ('delete', old.id, old.content); END"
+                )
+                self._conn.execute(
+                    "CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON messages "
+                    "BEGIN INSERT INTO messages_fts(messages_fts, rowid, content) "
+                    "VALUES ('delete', old.id, old.content); "
+                    "INSERT INTO messages_fts(rowid, content) "
+                    "VALUES (new.id, new.content); END"
+                )
+                self._conn.execute(
+                    "INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')"
+                )
+        except sqlite3.Error:
+            self._fts_available = False
+            for trigger in _FTS_TRIGGERS:
+                try:
+                    self._conn.execute(f"DROP TRIGGER IF EXISTS {trigger}")
+                except sqlite3.Error:
+                    pass
 
     def close(self) -> None:
         """Close the underlying connection."""
@@ -212,6 +265,70 @@ class SessionStore:
             )
             messages.append(Message(row["role"], row["content"], tool_calls))
         return messages
+
+    def search_messages(self, query: str, limit: int = 50) -> list[SearchHit]:
+        """Find messages containing the query across all sessions."""
+        needle = query.strip()
+        if not needle or limit <= 0:
+            return []
+        if self._fts_available:
+            terms = _TOKEN_RE.findall(needle.lower())
+            if not terms:
+                return []
+            match = " AND ".join(f'"{term}"' for term in terms)
+            rows = self._conn.execute(
+                "SELECT m.seq, m.role, m.content, s.id AS session_id, "
+                "s.title AS session_title FROM messages_fts "
+                "JOIN messages m ON m.id = messages_fts.rowid "
+                "JOIN sessions s ON s.id = m.session_id "
+                "WHERE messages_fts MATCH ? ORDER BY bm25(messages_fts) LIMIT ?",
+                (match, limit),
+            ).fetchall()
+        else:
+            escaped = (
+                needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            )
+            rows = self._conn.execute(
+                "SELECT m.seq, m.role, m.content, s.id AS session_id, "
+                "s.title AS session_title FROM messages m "
+                "JOIN sessions s ON s.id = m.session_id "
+                "WHERE m.content LIKE ? ESCAPE '\\' ORDER BY m.id DESC LIMIT ?",
+                (f"%{escaped}%", limit),
+            ).fetchall()
+        return [
+            SearchHit(
+                session_id=int(row["session_id"]),
+                session_title=str(row["session_title"]),
+                seq=int(row["seq"]),
+                role=str(row["role"]),
+                content=str(row["content"]),
+            )
+            for row in rows
+        ]
+
+    def export_session(self, session_id: int) -> str | None:
+        """Render a session as Markdown, or None if it does not exist."""
+        row = self._conn.execute(
+            "SELECT title, created_at, updated_at, model, reply_mode "
+            "FROM sessions WHERE id = ?",
+            (session_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        lines = [f"# {row['title']}", ""]
+        for label, value in (
+            ("Created", row["created_at"]),
+            ("Updated", row["updated_at"]),
+            ("Model", row["model"]),
+            ("Reply mode", row["reply_mode"]),
+        ):
+            if value:
+                lines.append(f"- {label}: {value}")
+        lines.append("")
+        for message in self.load_messages(session_id):
+            heading = message.role.capitalize() or "Message"
+            lines.extend((f"## {heading}", "", message.content.strip(), ""))
+        return "\n".join(lines).rstrip() + "\n"
 
     def delete_session(self, session_id: int) -> bool:
         """Delete a session and its messages. Returns True if it existed."""
