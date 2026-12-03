@@ -25,7 +25,7 @@ from daneel.i18n import STRINGS, build_system_prompt
 from daneel.theme import available_themes
 from daneel.tools import FunctionTool, ToolRegistry
 from daneel.tools.filesystem import create_filesystem_tools
-from daneel.tui import DaneelApp, PromptInput, SPINNER_FRAMES
+from daneel.tui import DaneelApp, PromptInput, SPINNER_FRAMES, safe_export_name
 
 
 def mock_http() -> httpx.AsyncClient:
@@ -698,6 +698,89 @@ async def test_sessions_palette_loads_selected_session() -> None:
         ] == [("user", "old question"), ("assistant", "old answer")]
         app.screen.text_select_all()
         assert "old question" in (app.screen.get_selected_text() or "")
+
+    await http.aclose()
+
+
+async def test_find_palette_loads_session_on_enter() -> None:
+    http = mock_http()
+    app = DaneelApp(Conversation(OllamaClient(client=http)))
+    old_id = app.store.create_session("Old chat")
+    app.store.append_messages(old_id, [Message("user", "secret phrase")])
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"/find secret")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        popup = app.query_one("#suggestions", OptionList)
+        assert popup.styles.display == "block"
+        assert popup.option_count == 1
+        assert "Old chat" in popup.get_option_at_index(0).prompt.plain
+
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert app.current_session_id == old_id
+        assert [
+            (message.role, message.content) for message in app.conversation.messages
+        ] == [("user", "secret phrase")]
+
+    await http.aclose()
+
+
+async def test_find_palette_handles_multiple_hits_from_one_session() -> None:
+    http = mock_http()
+    app = DaneelApp(Conversation(OllamaClient(client=http)))
+    session_id = app.store.create_session("Many hits")
+    app.store.append_messages(
+        session_id,
+        [Message("user", "needle one"), Message("assistant", "needle two")],
+    )
+
+    async with app.run_test() as pilot:
+        await app.handle_command("/find needle")
+        await pilot.pause()
+
+        popup = app.query_one("#suggestions", OptionList)
+        assert popup.option_count == 2
+
+        await pilot.press("down")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert app.current_session_id == session_id
+
+    await http.aclose()
+
+
+async def test_export_command_writes_markdown_without_overwriting(
+    tmp_path: Path,
+) -> None:
+    http = mock_http()
+    app = DaneelApp(Conversation(OllamaClient(client=http)), workspace=tmp_path)
+    session_id = app.store.create_session("Report: Q1")
+    app.store.append_messages(session_id, [Message("user", "question")])
+    app.current_session_id = session_id
+
+    async with app.run_test() as pilot:
+        await app.handle_command("/export")
+        await pilot.pause()
+
+        expected = tmp_path / safe_export_name("Report: Q1", session_id)
+        assert expected.exists()
+        first = expected.read_text(encoding="utf-8")
+        assert first.startswith("# Report: Q1\n")
+        assert "## User\n\nquestion" in first
+
+        expected.write_text("changed", encoding="utf-8")
+        await app.handle_command("/export")
+        await pilot.pause()
+
+        assert expected.read_text(encoding="utf-8") == "changed"
+        second = tmp_path / f"{expected.stem}-2{expected.suffix}"
+        assert second.exists()
+        assert second.read_text(encoding="utf-8") == first
 
     await http.aclose()
 
