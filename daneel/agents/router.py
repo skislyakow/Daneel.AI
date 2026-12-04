@@ -24,7 +24,8 @@ CORP_AGENT = Agent(
     description="Work tasks: log analysis and documents",
     system_prompt=(
         "You are Daneel_Worker_Corp. For log and document questions, use the "
-        "log and document tools instead of reading a whole file."
+        "log and document tools instead of reading a whole file. For email "
+        "requests, use draft_email to save a Markdown draft in the workspace."
     ),
 )
 
@@ -39,6 +40,10 @@ CORP_MARKERS = (
     "doc",
     "readme",
     "markdown",
+    "письмо",
+    "email",
+    "e-mail",
+    "черновик",
 )
 
 HOME_MARKERS = (

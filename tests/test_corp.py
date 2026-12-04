@@ -91,3 +91,80 @@ async def test_doc_tools_reject_paths_outside_workspace(tmp_path: Path) -> None:
     )
 
     assert result == f"Path outside workspace: {outside}"
+
+async def test_draft_email_writes_markdown_with_source_facts(tmp_path: Path) -> None:
+    (tmp_path / "report.md").write_text(
+        "Release is ready\nERROR disk full\n", encoding="utf-8"
+    )
+
+    result = await registry_for(tmp_path).call(
+        "draft_email",
+        {
+            "subject": "Report: Q1",
+            "recipient": "team@example.com",
+            "purpose": "Send the status update",
+            "source_path": "report.md",
+        },
+    )
+
+    assert result.startswith("Draft saved:")
+    draft = (tmp_path / "drafts" / "Report- Q1.md").read_text(encoding="utf-8")
+    assert "To: team@example.com" in draft
+    assert "Subject: Report: Q1" in draft
+    assert "Send the status update" in draft
+    assert "- Release is ready" in draft
+    assert "- ERROR disk full" in draft
+    assert "Best regards," in draft
+
+
+async def test_draft_email_supports_friendly_tone(tmp_path: Path) -> None:
+    await registry_for(tmp_path).call(
+        "draft_email",
+        {
+            "subject": "Weekly update",
+            "recipient": "Alex",
+            "purpose": "Share progress",
+            "tone": "friendly",
+        },
+    )
+
+    draft = (tmp_path / "drafts" / "Weekly update.md").read_text(encoding="utf-8")
+    assert "Kind regards," in draft
+
+
+async def test_draft_email_does_not_overwrite_existing_draft(tmp_path: Path) -> None:
+    arguments = {
+        "subject": "Weekly",
+        "recipient": "team@example.com",
+        "purpose": "Status",
+    }
+
+    await registry_for(tmp_path).call("draft_email", arguments)
+    second = await registry_for(tmp_path).call("draft_email", arguments)
+
+    assert "Weekly-2.md" in second
+    assert (tmp_path / "drafts" / "Weekly.md").exists()
+    assert (tmp_path / "drafts" / "Weekly-2.md").exists()
+
+
+async def test_draft_email_rejects_bad_source(tmp_path: Path) -> None:
+    outside = tmp_path.parent / "secret.md"
+    outside.write_text("secret", encoding="utf-8")
+    (tmp_path / "data.bin").write_text("binary", encoding="utf-8")
+
+    registry = registry_for(tmp_path)
+    arguments = {
+        "subject": "Report",
+        "recipient": "team@example.com",
+        "purpose": "Status",
+    }
+
+    outside_result = await registry.call(
+        "draft_email", {**arguments, "source_path": str(outside)}
+    )
+    assert outside_result == f"Path outside workspace: {outside}"
+
+    binary_result = await registry.call(
+        "draft_email", {**arguments, "source_path": "data.bin"}
+    )
+    assert binary_result.startswith("Unsupported file type:")

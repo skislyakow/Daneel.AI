@@ -11,7 +11,7 @@
 2. **Daneel_Worker_Home** — модуль для личного использования (заметки, напоминания).
 3. **Daneel_Worker_Corp** — модуль для работы (анализ логов, парсинг документов, генерация писем).
 
-Реализованы срезы corp-роли: профиль `CORP_AGENT`, инструменты логов `search_log`/`summarize_log` и инструменты документов `search_doc`/`summarize_doc` в `daneel/agents/corp.py`.
+Реализованы срезы corp-роли: профиль `CORP_AGENT`, инструменты логов `search_log`/`summarize_log` инструменты документов `search_doc`/`summarize_doc` и генератор черновиков `draft_email` (файлы в `workspace/drafts/`) в `daneel/agents/corp.py`.
 
 Первый шаг сделан: `DaneelRouter` выбирает роль (`general`/`home`/`corp`), а `Daneel_Worker_Home` хранит заметки в таблице `notes` той же SQLite-БД.
 
