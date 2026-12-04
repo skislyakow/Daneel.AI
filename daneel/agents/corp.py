@@ -1,4 +1,4 @@
-"""Tools for Daneel_Worker_Corp: log and document analysis in the workspace."""
+"""Tools for Daneel_Worker_Corp: logs, documents and email drafts in the workspace."""
 
 from __future__ import annotations
 
@@ -12,6 +12,14 @@ MAX_MATCHES = 50
 SUMMARY_LINES = 200
 HEADING_PREVIEW = 10
 DOC_SUFFIXES = frozenset({".md", ".txt"})
+EMAIL_SOURCE_SUFFIXES = frozenset({".md", ".txt", ".log"})
+DRAFT_FACTS = 10
+_INVALID_FILENAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_RESERVED_NAMES = {
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+}
 _ERROR_PREFIXES = (
     "Path outside",
     "Not found",
@@ -70,8 +78,52 @@ def _find_lines(content: str, pattern: str) -> str:
     return "\n".join(matches) + suffix
 
 
+def _safe_draft_name(subject: str, index: int = 0) -> str:
+    """Build a safe filename from an email subject."""
+    cleaned = _INVALID_FILENAME_RE.sub("-", subject).strip(" .-")
+    cleaned = re.sub(r"-+", "-", cleaned)[:60].strip(" .-")
+    if not cleaned or cleaned.upper() in _RESERVED_NAMES:
+        cleaned = "email"
+    suffix = f"-{index + 1}" if index else ""
+    return f"{cleaned}{suffix}.md"
+
+
+def _unique_draft_path(directory: Path, subject: str) -> Path:
+    """Return a draft path that does not exist yet."""
+    index = 0
+    while True:
+        candidate = directory / _safe_draft_name(subject, index)
+        if not candidate.exists():
+            return candidate
+        index += 1
+
+
+def _compose_email(
+    subject: str, recipient: str, purpose: str, source: str, tone: str
+) -> str:
+    """Render a plain-text email draft with optional facts from a source file."""
+    friendly = tone.lower() in {"friendly", "casual", "дружелюбно"}
+    lines = [
+        f"To: {recipient}",
+        f"Subject: {subject}",
+        "",
+        f"Hello {recipient},",
+        "",
+        purpose or "Please find the key information below.",
+        "",
+    ]
+    facts = [line.strip() for line in source.splitlines() if line.strip()][:DRAFT_FACTS]
+    if facts:
+        lines.append("Key points:")
+        lines.extend(f"- {fact[:200]}" for fact in facts)
+        lines.append("")
+    lines.append("Kind regards," if friendly else "Best regards,")
+    lines.append("Daneel")
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def create_corp_tools(workspace: Path) -> list[FunctionTool]:
-    """Build read-only log and document tools for the corp agent."""
+    """Build log, document and email-draft tools for the corp agent."""
 
     async def search_log(arguments: Arguments) -> str:
         raw = str(arguments.get("path", "") or "").strip()
@@ -138,6 +190,32 @@ def create_corp_tools(workspace: Path) -> list[FunctionTool]:
             f"Headings preview: {' | '.join(preview) if preview else '<none>'}"
         )
 
+    async def draft_email(arguments: Arguments) -> str:
+        subject = str(arguments.get("subject", "") or "").strip()
+        recipient = str(arguments.get("recipient", "") or "").strip()
+        purpose = str(arguments.get("purpose", "") or "").strip()
+        source_path = str(arguments.get("source_path", "") or "").strip()
+        tone = str(arguments.get("tone", "") or "").strip()
+        if not subject or not recipient:
+            return "Invalid draft: subject and recipient are required"
+        source = ""
+        if source_path:
+            content = _read_text(source_path, workspace, EMAIL_SOURCE_SUFFIXES)
+            if _is_error(content):
+                return str(content)
+            source = str(content)
+        drafts = workspace / "drafts"
+        try:
+            drafts.mkdir(parents=True, exist_ok=True)
+            path = _unique_draft_path(drafts, subject)
+            path.write_text(
+                _compose_email(subject, recipient, purpose, source, tone),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            return f"Cannot write draft: {exc}"
+        return f"Draft saved: {path}"
+
     log_path = {
         "type": "string",
         "description": "Log file path relative to the workspace",
@@ -149,6 +227,26 @@ def create_corp_tools(workspace: Path) -> list[FunctionTool]:
     pattern_property = {
         "type": "string",
         "description": "Case-insensitive substring to find",
+    }
+    email_parameters = {
+        "type": "object",
+        "properties": {
+            "subject": {"type": "string", "description": "Email subject"},
+            "recipient": {
+                "type": "string",
+                "description": "Recipient name or email address",
+            },
+            "purpose": {"type": "string", "description": "What the email should say"},
+            "source_path": {
+                "type": "string",
+                "description": "Optional workspace .md, .txt or .log file with facts",
+            },
+            "tone": {
+                "type": "string",
+                "description": "formal (default) or friendly",
+            },
+        },
+        "required": ["subject", "recipient", "purpose"],
     }
 
     return [
@@ -194,6 +292,13 @@ def create_corp_tools(workspace: Path) -> list[FunctionTool]:
                 "required": ["path"],
             },
             runner=summarize_doc,
+            requires_confirmation=False,
+        ),
+        FunctionTool(
+            name="draft_email",
+            description="Write an email draft to workspace/drafts as Markdown.",
+            parameters=email_parameters,
+            runner=draft_email,
             requires_confirmation=False,
         ),
     ]
