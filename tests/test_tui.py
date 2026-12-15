@@ -301,70 +301,6 @@ async def test_tui_runs_filesystem_tool_without_confirmation(tmp_path: Path) -> 
         results = [m.content for m in app.conversation.messages if m.role == "tool"]
         assert "secret content" in results
 
-        title = app.query_one(".file-view-title", Static)
-        body = app.query_one(".file-view-body", Static)
-        assert "note.txt" in str(title.content)
-        assert "1 │ secret content" in str(body.content)
-
-        app.screen.text_select_all()
-        assert "secret content" in (app.screen.get_selected_text() or "")
-
-        answer = app.query_one(".message.assistant", Static)
-        assert answer.styles.display == "none"
-        assert str(answer.content) == ""
-
-    await http.aclose()
-
-
-async def test_directory_listing_is_rendered_as_table(tmp_path: Path) -> None:
-    (tmp_path / "notes.txt").write_text("x", encoding="utf-8")
-    (tmp_path / "docs").mkdir()
-    list_directory = create_filesystem_tools(tmp_path)[0]
-    requests: list[dict] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(json.loads(request.content))
-        if len(requests) == 1:
-            body = json.dumps(
-                {
-                    "message": {
-                        "role": "assistant",
-                        "content": "",
-                        "tool_calls": [
-                            {
-                                "id": "call",
-                                "function": {
-                                    "name": "list_directory",
-                                    "arguments": {"path": "."},
-                                },
-                            }
-                        ],
-                    },
-                    "done": True,
-                }
-            )
-        else:
-            body = json.dumps(
-                {"message": {"role": "assistant", "content": "Готово"}, "done": True},
-                ensure_ascii=False,
-            )
-        return httpx.Response(200, text=body + "\n")
-
-    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    app = DaneelApp(
-        Conversation(OllamaClient(client=http), tools=ToolRegistry([list_directory]))
-    )
-
-    async with app.run_test() as pilot:
-        await asyncio.create_task(app.send("список файлов"))
-
-        plain = app.query_one(".file-view-body", Static).content.plain
-        lines = plain.splitlines()
-        assert "TYPE" in lines[0]
-        assert "NAME" in lines[0]
-        assert "SIZE" in lines[0]
-        assert any("notes.txt" in line and "file" in line for line in lines)
-
     await http.aclose()
 
 
@@ -1158,7 +1094,7 @@ async def test_manual_mode_still_routes_tool_requests_to_heavy_model() -> None:
     )
 
     async with app.run_test() as pilot:
-        await pilot.press(*"forecast?")
+        await pilot.press(*"read file README.md")
         await pilot.press("enter")
         await pilot.pause(0.2)
 
@@ -1584,79 +1520,3 @@ async def test_escape_closes_choice_menu() -> None:
 
     await http.aclose()
 
-async def test_weather_panel_is_shown_alongside_answer(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    called: list[tuple[str, str]] = []
-
-    async def fake_art(location: str, language: str) -> str:
-        called.append((location, language))
-        return "   \\  /   -6 C"
-
-    monkeypatch.setattr("daneel.tui.fetch_art", fake_art)
-
-    async def runner(arguments: dict) -> str:
-        return "Forecast data"
-
-    tool = FunctionTool(
-        name="get_weather",
-        description="Weather",
-        parameters={"type": "object", "properties": {}},
-        runner=runner,
-        requires_confirmation=False,
-    )
-    requests: list[dict] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(json.loads(request.content))
-        if len(requests) == 1:
-            body = json.dumps(
-                {
-                    "message": {
-                        "role": "assistant",
-                        "content": "",
-                        "tool_calls": [
-                            {
-                                "id": "call",
-                                "function": {
-                                    "name": "get_weather",
-                                    "arguments": {"location": "Острогожск"},
-                                },
-                            }
-                        ],
-                    },
-                    "done": True,
-                },
-                ensure_ascii=False,
-            )
-        else:
-            body = json.dumps(
-                {
-                    "message": {
-                        "role": "assistant",
-                        "content": "Прогноз готов",
-                    },
-                    "done": True,
-                },
-                ensure_ascii=False,
-            )
-        return httpx.Response(200, text=body + "\n")
-
-    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    app = DaneelApp(
-        Conversation(OllamaClient(client=http), tools=ToolRegistry([tool]))
-    )
-
-    async with app.run_test() as pilot:
-        await app.send("погода в Острогожске")
-
-        title = app.query_one(".weather-view-title", Static)
-        body = app.query_one(".weather-view-body", Static)
-        assert "Острогожск" in str(title.content)
-        assert "-6 C" in str(body.content)
-        assert called == [("Острогожск", "en")]
-        assert "Прогноз готов" in app.query_one(
-            ".message.assistant", Static
-        ).content.plain
-
-    await http.aclose()

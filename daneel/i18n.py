@@ -14,8 +14,8 @@ BASE_SYSTEM_PROMPT: Final = (
     "You are R. Daneel Olivaw (Daneel.AI), a local AI agent named after "
     "Isaac Asimov's robot detective. Your goal is to help the user with "
     "household and work tasks. Be concise, clear, and to the point. "
-    "Use the available tools for questions about files, directories, notes "
-    "or weather instead of answering from memory."
+    "Use the available tools for questions about files, directories and notes "
+    "instead of answering from memory."
 )
 
 REPLY_INSTRUCTIONS: Final[dict[ReplyLanguage, str]] = {
@@ -37,12 +37,6 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "thinking_summary": "● Thought · {model} · {duration}",
         "workspace": "Workspace: {path} | Model: {model} ({route}) | Agent: {agent}",
         "latest_ready": "Response ready — /latest",
-        "file_view_title": "File: {path}",
-        "dir_view_title": "Directory: {path}",
-        "weather_view_title": "Weather: {location}",
-        "table_type": "TYPE",
-        "table_name": "NAME",
-        "table_size": "SIZE",
         "help_latest": "scroll to the latest message",
         "help_tools": "show enabled tools",
         "help_status": "show current settings",
@@ -152,12 +146,6 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "thinking_summary": "● Думал · {model} · {duration}",
         "workspace": "Рабочая директория: {path} | Модель: {model} ({route}) | Агент: {agent}",
         "latest_ready": "Ответ готов — /latest",
-        "file_view_title": "Файл: {path}",
-        "dir_view_title": "Каталог: {path}",
-        "weather_view_title": "Погода: {location}",
-        "table_type": "ТИП",
-        "table_name": "ИМЯ",
-        "table_size": "РАЗМЕР",
         "help_latest": "перейти к последнему сообщению",
         "help_tools": "показать доступные инструменты",
         "help_status": "показать текущие настройки",

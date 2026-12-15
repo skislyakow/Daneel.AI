@@ -25,7 +25,6 @@ from daneel.i18n import (
 from daneel.storage import SessionStore
 from daneel.tools import ToolRegistry
 from daneel.tools.filesystem import create_filesystem_tools, create_write_tools
-from daneel.tools.weather import create_weather_tool
 from daneel.tui import DaneelApp
 
 # Windows consoles may use cp1251, which cannot encode emoji.
@@ -147,7 +146,6 @@ def main() -> None:
 
     store = SessionStore(settings.session_db)
     tools = [
-        create_weather_tool(),
         *create_home_tools(store),
         *create_corp_tools(settings.workspace),
     ]

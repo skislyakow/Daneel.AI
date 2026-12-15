@@ -30,8 +30,6 @@ from .core import (
     Message as ChatMessage,
     OllamaError,
     TextChunk,
-    ToolCalls,
-    ToolResultEvent,
 )
 from .router import ModelRouter
 from .i18n import (
@@ -46,7 +44,6 @@ from .i18n import (
 from .storage import SessionStore
 from .theme import available_themes, register_themes
 from .tools import Arguments
-from .wttr import fetch_art
 
 RIGHT_BUTTON = 3
 SPINNER_FRAMES = ("◌", "◍", "◉", "●", "◉", "◍")
@@ -310,36 +307,6 @@ class DaneelApp(App[None]):
         height: 1;
         margin: 0 0 1 2;
         color: $warning;
-    }
-    .file-view {
-        width: 100%;
-        height: auto;
-        margin: 0 0 1 2;
-        padding: 0 1;
-        border: round $primary;
-    }
-    .file-view-title {
-        height: 1;
-        color: $primary;
-        text-style: bold;
-    }
-    .file-view-body {
-        height: auto;
-    }
-    .weather-view {
-        width: 100%;
-        height: auto;
-        margin: 0 0 1 2;
-        padding: 0 1;
-        border: round $success;
-    }
-    .weather-view-title {
-        height: 1;
-        color: $success;
-        text-style: bold;
-    }
-    .weather-view-body {
-        height: auto;
     }
     #workspace {
         height: 1;
@@ -1145,62 +1112,6 @@ class DaneelApp(App[None]):
         self._thinking_widget = None
         return elapsed
 
-    async def _render_weather_view(
-        self, log: VerticalScroll, location: str, art: str
-    ) -> None:
-        """Show wttr.in ASCII art in a bordered panel."""
-        container = Vertical(classes="weather-view")
-        await log.mount(container)
-        await container.mount(
-            Static(
-                t(self.lang, "weather_view_title", location=location),
-                classes="weather-view-title",
-            )
-        )
-        await container.mount(Static(art, classes="weather-view-body"))
-
-    async def _render_file_view(
-        self, log: VerticalScroll, tool_name: str, result: str, path: str
-    ) -> None:
-        """Show tool output as a bordered file or directory table."""
-        key = "dir_view_title" if tool_name == "list_directory" else "file_view_title"
-        body = Text()
-        if tool_name == "list_directory":
-            rows: list[tuple[str, str, str]] = []
-            for line in result.splitlines():
-                parts = line.split()
-                if len(parts) >= 3 and parts[-1].isdigit():
-                    rows.append((parts[0], " ".join(parts[1:-1]), parts[-1]))
-                else:
-                    rows.append(("", line, ""))
-            kind_width = max(4, *(len(kind) for kind, _, _ in rows))
-            name_width = min(40, max(4, *(len(name) for _, name, _ in rows)))
-            size_width = max(4, *(len(size) for _, _, size in rows))
-            header = (
-                f"{'':>3} │ {t(self.lang, 'table_type'):<{kind_width}}  "
-                f"{t(self.lang, 'table_name'):<{name_width}}  "
-                f"{t(self.lang, 'table_size'):>{size_width}}"
-            )
-            body.append(header + "\n", style="bold")
-            body.append("-" * len(header) + "\n", style="dim")
-            for number, (kind, name, size) in enumerate(rows, start=1):
-                body.append(
-                    f"{number:>3} │ {kind:<{kind_width}}  "
-                    f"{name[:name_width]:<{name_width}}  "
-                    f"{size:>{size_width}}\n"
-                )
-        else:
-            for number, line in enumerate(result.splitlines(), start=1):
-                body.append(f"{number:>3} │ ", style="dim")
-                body.append(line)
-                body.append("\n")
-        container = Vertical(classes="file-view")
-        await log.mount(container)
-        await container.mount(
-            Static(t(self.lang, key, path=path), classes="file-view-title")
-        )
-        await container.mount(Static(body, classes="file-view-body"))
-
     async def send(self, text: str) -> None:
         """Send a message and render the streaming answer."""
         self.conversation.select_model(text)
@@ -1222,52 +1133,13 @@ class DaneelApp(App[None]):
         log.scroll_end(animate=False)
 
         received = ""
-        pending_paths: dict[str, str] = {}
-        weather_location = ""
-        file_panel_shown = False
-        last_file_result = ""
-        file_tools = {"read_file", "write_file", "append_file", "list_directory"}
         try:
             async for event in self.conversation.stream_events(text):
                 if isinstance(event, TextChunk):
                     received += event.text
-                    if not file_panel_shown:
-                        answer.update(assistant_text(received))
-                        if self._follow_output:
-                            log.scroll_end(animate=False)
-                elif isinstance(event, ToolCalls):
-                    for call in event.calls:
-                        name = str(call.get("name", ""))
-                        arguments = call.get("arguments") or {}
-                        if not isinstance(arguments, dict):
-                            continue
-                        if name in file_tools:
-                            pending_paths[name] = str(
-                                arguments.get("path", ".") or "."
-                            )
-                        elif name == "get_weather":
-                            weather_location = str(arguments.get("location", "") or "")
-                elif isinstance(event, ToolResultEvent) and event.name in file_tools:
-                    await self._render_file_view(
-                        log,
-                        event.name,
-                        event.result,
-                        pending_paths.get(event.name, event.name),
-                    )
-                    file_panel_shown = True
-                    last_file_result = event.result
-                    answer.update("")
-                    answer.styles.display = "none"
+                    answer.update(assistant_text(received))
                     if self._follow_output:
                         log.scroll_end(animate=False)
-                elif isinstance(event, ToolResultEvent) and event.name == "get_weather":
-                    art = await fetch_art(weather_location, self.lang)
-                    if art:
-                        await self._render_weather_view(
-                            log, weather_location or "current location", art
-                        )
-                        if self._follow_output:
-                            log.scroll_end(animate=False)
         except OllamaError as exc:
             message = t(self.lang, exc.message_key, detail=exc.detail)
             answer.styles.display = "block"
@@ -1277,11 +1149,8 @@ class DaneelApp(App[None]):
             )
             answer.set_class(True, "error")
         else:
-            if file_panel_shown:
-                self._last_answer = last_file_result
-            else:
-                self._transcript.append(received)
-                self._last_answer = received
+            self._transcript.append(received)
+            self._last_answer = received
             if self.current_session_id is None:
                 self.current_session_id = self.store.create_session(
                     text.replace("\n", " ")[:40],

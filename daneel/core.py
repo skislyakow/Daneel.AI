@@ -13,7 +13,7 @@ from . import config
 from .agents import DaneelRouter
 from .config import Settings
 from .i18n import DEFAULT_REPLY_LANGUAGE, build_system_prompt
-from .router import ModelRouter, is_directory_listing, listing_path
+from .router import ModelRouter
 from .tools import Confirm, ToolError, ToolRegistry
 
 MAX_TOOL_ROUNDS = 5
@@ -322,18 +322,6 @@ class Conversation:
         """Run the chat loop, including tool calls and confirmations."""
         start_len = len(self.messages)
         self.messages.append(Message("user", user_text))
-        if is_directory_listing(user_text) and self.tools.get("list_directory"):
-            try:
-                result = await self.tools.call(
-                    "list_directory", {"path": listing_path(user_text)}, self.confirm
-                )
-            except ToolError as exc:
-                result = f"Error: {exc}"
-            self.messages.append(
-                Message("tool", _limited_tool_result(result), tool_name="list_directory")
-            )
-            yield ToolResultEvent("list_directory", result)
-            return
         all_text: list[str] = []
         base_model = self.client.model
         try:

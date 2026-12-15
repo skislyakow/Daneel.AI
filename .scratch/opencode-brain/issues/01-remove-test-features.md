@@ -1,7 +1,13 @@
-Status: ready-for-agent
+Status: resolved
 Type: task
 
 # 01 — Удалить тестовые фичи
+
+## Comments
+
+- 2026-12-15 — claimed on C:\Code\Daneel.AI (branch feature/opencode-brain-01).
+- 2026-12-15 — implementation done: weather/wttr modules and tests deleted, panels and direct listing removed, docs updated, `uv run pytest -q` → 160 passed. Awaiting user eye-check.
+- 2026-12-15 — user eye-check passed: TUI starts, no `get_weather` in `/tools`, no ASCII panel, file tools work as plain text, local models answer normally. Ticket resolved.
 
 ## Цель
 
@@ -17,5 +23,5 @@ Type: task
 
 ## Критерии готовности
 
-- `uv run pytest -q` зелёный, упоминаний погоды/wttr и файловых панелей в коде и документах нет.
+- `uv run pytest -q` зелёный, упоминаний погоды/wttr и файловых панелей в коде и актуальной документации (README, AGENTS.md, ARCHITECTURE.md, CODING_STANDARDS.md) нет. Исторические спеки в `.scratch/` сохраняются.
 - Доменные прототипы ещё работают либо явно помечены как ожидающие миграции.
