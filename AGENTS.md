@@ -4,6 +4,8 @@
 
 Задачи и спеки хранятся как markdown в `.scratch/<feature>/`. См. `docs/agents/issue-tracker.md`.
 
+Активный план перехода на OpenCode как рантайм агента: `.scratch/opencode-brain/spec.md` и `.scratch/opencode-brain/map.md`, решение — `docs/adr/0002-opencode-agent-runtime.md`, пробелы SDK — `docs/opencode-py-gaps.md`. Тестовые фичи (погода, ASCII-панели, файловые панели) подлежат удалению тикетом 01; доменные прототипы переносятся в MCP тикетом 05. Перед работой взять первый незаблокированный тикет из карты. После реализации тикет переводится в `ready-for-human`: пользователь проводит глаз-чек, и только после его подтверждения тикет становится `resolved`.
+
 ### Domain docs
 
 Один контекст: `GLOSSARY.md` и `docs/adr/` в корне репозитория. См. `docs/agents/domain.md`.
