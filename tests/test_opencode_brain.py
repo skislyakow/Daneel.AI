@@ -1,11 +1,10 @@
 from typing import Any
 
-import pytest
+from opencode import OpencodeError
 
-from daneel import opencode_brain
 from daneel.config import DEFAULT_BRAIN, resolve_brain
 from daneel.core import Message, OllamaError, TextChunk, ToolResultEvent
-from daneel.opencode_brain import OpencodeBrain
+from daneel.opencode_brain import OpencodeBrain, _ollama_v1
 
 
 class FakeEvent:
@@ -21,9 +20,15 @@ class FakeResponse:
 
 
 class FakeSession:
-    def __init__(self, model: str, events: list[FakeEvent]) -> None:
+    def __init__(
+        self,
+        model: str,
+        events: list[FakeEvent],
+        on_prompt: Any = None,
+    ) -> None:
         self.model = model
         self.events = events
+        self.on_prompt = on_prompt
         self.prompts: list[str] = []
         self.switches: list[str] = []
 
@@ -32,29 +37,58 @@ class FakeSession:
         self.model = model
 
     async def prompt(
-        self, text: str, *, collect: bool = False, tool_executor: Any = None,
+        self,
+        text: str,
+        *,
+        collect: bool = False,
+        tool_executor: Any = None,
         on_event: Any = None,
     ) -> FakeResponse:
         self.prompts.append(text)
+        if self.on_prompt is not None:
+            return await self.on_prompt(self, text, on_event)
         for event in self.events:
             if event.type == "session.text.delta" and on_event is not None:
                 await on_event(event)
         return FakeResponse(self.events)
 
 
+def _catalog_entry(model_id: str, *, free: bool = True) -> dict[str, Any]:
+    provider, _, name = model_id.partition("/")
+    entry: dict[str, Any] = {
+        "id": name,
+        "modelID": name,
+        "providerID": provider,
+        "enabled": True,
+        "status": "active",
+        "capabilities": {"tools": True},
+    }
+    if free:
+        entry["cost"] = [{"input": 0, "output": 0}]
+    return entry
+
+
 class FakeClient:
     def __init__(self, models: list[str]) -> None:
         self.models = models
 
-    async def model_list(self) -> list[Any]:
-        return [type("Model", (), {"providerID": m.split("/")[0], "id": m.split("/")[1]})()
-                for m in self.models]
+    async def model_list(self) -> list[dict[str, Any]]:
+        return [
+            _catalog_entry(m, free=not m.startswith("ollama/"))
+            for m in self.models
+        ]
 
 
 class FakeOpendcode:
-    def __init__(self, models: list[str], events: list[FakeEvent]) -> None:
+    def __init__(
+        self,
+        models: list[str],
+        events: list[FakeEvent] | None = None,
+        on_prompt: Any = None,
+    ) -> None:
         self.client = FakeClient(models)
-        self._events = events
+        self._events = events or []
+        self._on_prompt = on_prompt
         self.sessions: list[FakeSession] = []
         self.entered = False
         self.exited = False
@@ -67,7 +101,7 @@ class FakeOpendcode:
         self.exited = True
 
     async def create_session(self, model: str) -> FakeSession:
-        session = FakeSession(model, self._events)
+        session = FakeSession(model, self._events, self._on_prompt)
         self.sessions.append(session)
         return session
 
@@ -80,6 +114,11 @@ def _events() -> list[FakeEvent]:
         FakeEvent("session.tool.called", {"id": "c1", "name": "glob"}),
         FakeEvent("session.tool.success", {"id": "c1", "content": [{"text": "main.py"}]}),
     ]
+
+
+def test_ollama_base_url_normalization() -> None:
+    assert _ollama_v1("http://localhost:11434/") == "http://127.0.0.1:11434/v1"
+    assert _ollama_v1("http://127.0.0.1:5678/v1") == "http://127.0.0.1:5678/v1"
 
 
 def test_resolve_brain_defaults_to_legacy() -> None:
@@ -135,13 +174,31 @@ async def test_shorter_history_starts_new_session() -> None:
     await brain.aclose()
 
 
-async def test_missing_model_raises_ollama_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(opencode_brain, "DISCOVERY_TIMEOUT", 0.0)
-    fake = FakeOpendcode(["ollama/qwen3.5:4b"], _events())
-    brain = OpencodeBrain(model="qwen2.5:1.5b", opencode_factory=lambda: fake)
+async def test_web_quota_failure_falls_back_to_local() -> None:
+    async def on_prompt(session: FakeSession, text: str, on_event: Any) -> FakeResponse:
+        if session.model.startswith("opencode/"):
+            if on_event is not None:
+                await on_event(
+                    FakeEvent(
+                        "session.execution.failed",
+                        {"error": {"code": "rate_limit_exceeded", "message": "429"}},
+                    )
+                )
+            raise OpencodeError("HTTP 429: rate limit")
+        if on_event is not None:
+            await on_event(FakeEvent("session.text.delta", {"delta": "Local answer"}))
+        return FakeResponse([])
 
-    with pytest.raises(OllamaError, match="Model unavailable"):
-        [event async for event in brain.chat_stream([Message("user", "hi")])]
+    fake = FakeOpendcode(
+        ["opencode/hy4-flash-free", "ollama/qwen3.5:4b"],
+        on_prompt=on_prompt,
+    )
+    brain = OpencodeBrain(model="opencode/hy4-flash-free", opencode_factory=lambda: fake)
+
+    events = [event async for event in brain.chat_stream([Message("user", "hello")])]
+
+    assert [e.text for e in events if isinstance(e, TextChunk)] == ["Local answer"]
+    assert brain.active_model == "ollama/qwen3.5:4b"
+    assert "rate_limit" in brain.failover_reason
+    assert fake.sessions[0].switches == ["ollama/qwen3.5:4b"]
     await brain.aclose()

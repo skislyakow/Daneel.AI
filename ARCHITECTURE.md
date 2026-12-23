@@ -22,6 +22,7 @@
 ## 🗂️ Структура папок (MVP)
 * `main.py` — точка входа: запускает TUI или текстовый режим (`--cli`).
 * `daneel/opencode_brain.py` — адаптер `Conversation` к `opencode-py` (включён при `DANEEL_BRAIN=opencode`).
+* `daneel/model_policy.py` — цепочка бесплатных веб-моделей, кулдаун провайдеров и локальный fallback.
 * `daneel/core.py` — ядро: `OllamaClient` (потоковый `/api/chat`), `Conversation` (история) и цикл вызова инструментов.
 * `daneel/agents/` — профили агентов (`Agent`), `DaneelRouter`, инструменты `Daneel_Worker_Home` и `Daneel_Worker_Corp`.
 * `daneel/clipboard.py` — чтение системного буфера с фолбэком на внутренний буфер приложения.

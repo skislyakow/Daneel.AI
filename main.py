@@ -174,11 +174,18 @@ def main() -> None:
     if settings.enable_write_tools:
         tools.extend(create_write_tools(settings.workspace))
     if settings.brain == "opencode":
+        from daneel.model_policy import ModelPolicy
         from daneel.opencode_brain import OpencodeBrain
 
         client: OllamaClient | OpencodeBrain = OpencodeBrain(
             model=settings.model,
             workspace=settings.workspace,
+            ollama_base_url=settings.base_url,
+            policy=ModelPolicy(
+                local_model=settings.model,
+                store=store,
+                daily_limit=settings.web_daily_limit,
+            ),
         )
     else:
         client = OllamaClient.from_settings(settings)

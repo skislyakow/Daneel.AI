@@ -103,6 +103,17 @@ class SessionStore:
             )
             self._conn.execute(
                 """
+                CREATE TABLE IF NOT EXISTS model_usage (
+                    provider  TEXT NOT NULL,
+                    day       TEXT NOT NULL,
+                    requests  INTEGER NOT NULL DEFAULT 0,
+                    tokens    INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (provider, day)
+                )
+                """
+            )
+            self._conn.execute(
+                """
                 CREATE TABLE IF NOT EXISTS notes (
                     id          INTEGER PRIMARY KEY AUTOINCREMENT,
                     title       TEXT NOT NULL,
@@ -337,6 +348,27 @@ class SessionStore:
                 "DELETE FROM sessions WHERE id = ?", (session_id,)
             )
         return cursor.rowcount > 0
+
+    def record_model_usage(self, provider: str, tokens: int = 0) -> None:
+        """Count a request (and optional tokens) for a provider on the current day."""
+        day = _now()[:10]
+        with self._conn:
+            self._conn.execute(
+                "INSERT INTO model_usage(provider, day, requests, tokens) "
+                "VALUES (?, ?, 1, ?) ON CONFLICT(provider, day) DO UPDATE SET "
+                "requests = requests + 1, tokens = tokens + excluded.tokens",
+                (provider, day, tokens),
+            )
+
+    def model_usage_today(self, provider: str) -> tuple[int, int]:
+        """Return (requests, tokens) used by a provider today."""
+        row = self._conn.execute(
+            "SELECT requests, tokens FROM model_usage WHERE provider = ? AND day = ?",
+            (provider, _now()[:10]),
+        ).fetchone()
+        if row is None:
+            return (0, 0)
+        return (int(row["requests"]), int(row["tokens"]))
 
     def add_note(self, title: str, content: str) -> Note:
         """Create a note and return it."""

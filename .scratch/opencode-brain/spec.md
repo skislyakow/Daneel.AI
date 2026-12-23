@@ -28,7 +28,8 @@ Status: ready-for-agent
 | 03 | `issues/03-opencode-adapter.md` | Адаптер событий и флаг ядра | 02 |
 | 04 | `issues/04-roles-as-agents.md` | Роли как агенты OpenCode | 03 |
 | 05 | `issues/05-mcp-domain-tools.md` | MCP-инструменты для доменных действий | 03 |
-| 06 | `issues/06-model-policy.md` | Политика моделей и failover | 03 |
+| 06a | `issues/06-model-policy.md` | Автоматическая веб-цепочка и локальный fallback | 03 |
+| 06b | `issues/06b-free-providers.md` | Каталог и подключение бесплатных провайдеров | 06a |
 | 07 | `issues/07-ui-and-permissions.md` | UI, панели и подтверждения | 03, 05 |
 | 08 | `issues/08-next-capability.md` | Следующее действие по запросу пользователя | 07 |
 

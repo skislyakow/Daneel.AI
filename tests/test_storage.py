@@ -119,6 +119,18 @@ def test_search_messages_falls_back_to_like(tmp_path: Path) -> None:
     store.close()
 
 
+def test_model_usage_counts_requests_and_tokens(tmp_path: Path) -> None:
+    store = SessionStore(tmp_path / "sessions.sqlite3")
+
+    assert store.model_usage_today("opencode") == (0, 0)
+    store.record_model_usage("opencode", tokens=120)
+    store.record_model_usage("opencode", tokens=80)
+
+    assert store.model_usage_today("opencode") == (2, 200)
+    assert store.model_usage_today("groq") == (0, 0)
+    store.close()
+
+
 def test_export_session_renders_markdown(tmp_path: Path) -> None:
     store = SessionStore(tmp_path / "sessions.sqlite3")
     session_id = store.create_session(

@@ -29,6 +29,7 @@ DEFAULT_NUM_PREDICT = 512
 DEFAULT_TEMPERATURE = 0.4
 DEFAULT_KEEP_ALIVE = "30m"
 DEFAULT_BRAIN = "legacy"
+DEFAULT_WEB_DAILY_LIMIT = 50
 DB_FILENAME = "sessions.sqlite3"
 PREFERENCES_FILENAME = "settings.json"
 
@@ -294,6 +295,7 @@ class Settings:
     temperature: float = DEFAULT_TEMPERATURE
     keep_alive: str = DEFAULT_KEEP_ALIVE
     brain: str = DEFAULT_BRAIN
+    web_daily_limit: int = DEFAULT_WEB_DAILY_LIMIT
 
     @property
     def model(self) -> str:
@@ -336,6 +338,9 @@ class Settings:
             temperature=float(env.get("DANEEL_TEMPERATURE", str(DEFAULT_TEMPERATURE))),
             keep_alive=env.get("DANEEL_KEEP_ALIVE", DEFAULT_KEEP_ALIVE),
             brain=resolve_brain(env.get("DANEEL_BRAIN")),
+            web_daily_limit=int(
+                env.get("DANEEL_WEB_DAILY_LIMIT", str(DEFAULT_WEB_DAILY_LIMIT))
+            ),
         )
 
     def with_overrides(
@@ -364,4 +369,5 @@ class Settings:
             temperature=self.temperature,
             keep_alive=self.keep_alive,
             brain=resolve_brain(brain) if brain is not None else self.brain,
+            web_daily_limit=self.web_daily_limit,
         )

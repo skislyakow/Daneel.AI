@@ -178,3 +178,12 @@ def test_environment_overrides_saved_preferences() -> None:
     assert settings.reply_language == "ru"
     assert settings.theme == "dracula"
     assert saved == Preferences(ui_language="ru", reply_language="ru", theme="dracula")
+
+def test_brain_and_web_daily_limit_from_env() -> None:
+    settings = Settings.from_env(
+        {"DANEEL_BRAIN": "opencode", "DANEEL_WEB_DAILY_LIMIT": "25"}
+    )
+
+    assert settings.brain == "opencode"
+    assert settings.web_daily_limit == 25
+    assert Settings.from_env({"DANEEL_BRAIN": "unknown"}).brain == "legacy"

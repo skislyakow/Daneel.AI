@@ -20,6 +20,7 @@ from opencode import (
 from . import config
 from .core import Message, OllamaError, TextChunk, ToolResultEvent
 from .i18n import DEFAULT_REPLY_LANGUAGE, build_system_prompt
+from .model_policy import FAILURE_KINDS, ModelCandidate, ModelPolicy, _as_dict
 
 DEFAULT_PERMISSIONS: dict[str, str] = {
     "shell": "deny",
@@ -30,14 +31,27 @@ DEFAULT_PERMISSIONS: dict[str, str] = {
     "glob": "allow",
     "grep": "allow",
 }
-DISCOVERY_TIMEOUT = 15.0
+DISCOVERY_TIMEOUT = 30.0
 DISCOVERY_INTERVAL = 0.5
 OpencodeFactory = Callable[[], AsyncOpendcode]
 
 
-def _default_factory(workspace: Path, offline: bool) -> OpencodeFactory:
+def _ollama_v1(base_url: str) -> str:
+    """Normalize Ollama's base URL for OpenCode discovery (IPv4 on Windows)."""
+    value = base_url.rstrip("/").replace("localhost", "127.0.0.1", 1)
+    return value if value.endswith("/v1") else f"{value}/v1"
+
+
+def _default_factory(
+    workspace: Path, offline: bool, ollama_base_url: str
+) -> OpencodeFactory:
     """Build the SDK entry point with updates disabled by default."""
-    settings: dict[str, Any] = {"update": "disable"}
+    settings: dict[str, Any] = {
+        "update": "disable",
+        "providers": {
+            "ollama": {"settings": {"baseURL": _ollama_v1(ollama_base_url)}}
+        },
+    }
 
     def factory() -> AsyncOpendcode:
         return AsyncOpendcode(
@@ -49,6 +63,22 @@ def _default_factory(workspace: Path, offline: bool) -> OpencodeFactory:
     return factory
 
 
+def _kind_from_error(error: Any, detail: str) -> str:
+    """Translate an SDK error or exception text into a failover kind."""
+    if isinstance(error, ExecutionFailure) and error.kind in FAILURE_KINDS:
+        return error.kind
+    lowered = detail.lower()
+    if "429" in lowered or "rate" in lowered:
+        return "rate_limit"
+    if "402" in lowered or "quota" in lowered or "credit" in lowered:
+        return "quota"
+    if "401" in lowered or "auth" in lowered:
+        return "auth"
+    if "unavailable" in lowered or "no model" in lowered:
+        return "unavailable"
+    return "unknown"
+
+
 class OpencodeBrain:
     """Client-compatible adapter that runs conversations through OpenCode."""
 
@@ -58,10 +88,12 @@ class OpencodeBrain:
         system_prompt: str | None = None,
         *,
         workspace: Path | None = None,
+        ollama_base_url: str | None = None,
         tools: Sequence[dict[str, Any]] | None = None,
         think: bool = config.DEFAULT_THINK,
         offline: bool = False,
         permissions: dict[str, str] | None = None,
+        policy: ModelPolicy | None = None,
         opencode_factory: OpencodeFactory | None = None,
     ) -> None:
         self.model = model or config.DEFAULT_MODEL
@@ -75,18 +107,22 @@ class OpencodeBrain:
         self.workspace = workspace or Path.cwd()
         self.offline = offline
         self.permissions = dict(permissions or DEFAULT_PERMISSIONS)
-        self._factory = opencode_factory or _default_factory(self.workspace, offline)
+        self.policy = policy or ModelPolicy(local_model=config.DEFAULT_MODEL)
+        self._factory = opencode_factory or _default_factory(
+            self.workspace, offline, ollama_base_url or config.DEFAULT_BASE_URL
+        )
         self._ai: AsyncOpendcode | None = None
         self._session: Any = None
-        self._session_model = ""
         self._last_history_len = 0
+        self.active_model: str = ""
+        self.failover_reason: str = ""
         self.last_failure: ExecutionFailure | None = None
         self.last_agent: str = ""
 
     def _opencode_model(self) -> str:
         """Translate a Daneel model name into an OpenCode provider/model id."""
         name = self.model.strip()
-        return name if "/" in name else f"ollama/{name}"
+        return name if "/" in name else f"{self.policy.local_provider}/{name}"
 
     async def start(self) -> AsyncOpendcode:
         """Start the SDK server on first use."""
@@ -100,19 +136,17 @@ class OpencodeBrain:
         if self._ai is not None:
             await self._ai.__aexit__(None, None, None)
             self._ai = None
-        self._session = None
-        self._session_model = ""
-        self._last_history_len = 0
+        self.reset()
 
     def reset(self) -> None:
         """Forget the OpenCode session; the next message starts a new one."""
         self._session = None
-        self._session_model = ""
         self._last_history_len = 0
+        self.active_model = ""
+        self.failover_reason = ""
 
-    async def _wait_for_model(self, ai: AsyncOpendcode, target: str) -> None:
-        """Wait until local provider discovery exposes the requested model."""
-        provider, _, model_id = target.partition("/")
+    async def _catalog(self, ai: AsyncOpendcode, target: ModelCandidate) -> None:
+        """Wait until provider discovery exposes the chosen model."""
         deadline = asyncio.get_running_loop().time() + DISCOVERY_TIMEOUT
         while True:
             try:
@@ -120,26 +154,26 @@ class OpencodeBrain:
             except OpencodeError:
                 models = []
             found = any(
-                getattr(item, "providerID", None) == provider
-                and getattr(item, "id", None) == model_id
+                _as_dict(item).get("providerID") == target.provider
+                and _as_dict(item).get("id") == target.model
                 for item in models
             )
             if found:
                 return
             if asyncio.get_running_loop().time() >= deadline:
-                raise OllamaError(f"Model unavailable: {target}")
+                raise OllamaError(f"Model unavailable: {target.id}")
             await asyncio.sleep(DISCOVERY_INTERVAL)
 
-    async def _ensure_session(self, ai: AsyncOpendcode) -> Any:
-        """Create or switch the OpenCode session to the requested model."""
-        target = self._opencode_model()
+    async def _ensure_session(
+        self, ai: AsyncOpendcode, candidate: ModelCandidate
+    ) -> Any:
+        """Create or switch the OpenCode session to the selected model."""
         if self._session is None:
-            await self._wait_for_model(ai, target)
-            self._session = await ai.create_session(model=target)
-            self._session_model = target
-        elif target != self._session_model:
-            await self._session.use_model(target)
-            self._session_model = target
+            await self._catalog(ai, candidate)
+            self._session = await ai.create_session(model=candidate.id)
+        elif candidate.id != self.active_model:
+            await self._session.use_model(candidate.id)
+        self.active_model = candidate.id
         return self._session
 
     async def list_models(self) -> list[str]:
@@ -155,8 +189,47 @@ class OpencodeBrain:
             if getattr(item, "id", None)
         ]
 
+    async def _run_once(
+        self, session: Any, prompt: str
+    ) -> tuple[list[TextChunk], list[Any], str | None, str]:
+        """Execute one prompt attempt and return chunks, tool events and failure."""
+        chunks: list[TextChunk] = []
+        self.last_failure = None
+        response: Any = None
+        failure: BaseException | None = None
+
+        async def on_event(event: Any) -> None:
+            props = getattr(event, "properties", None) or {}
+            event_type = getattr(event, "type", "")
+            if event_type == "session.text.delta":
+                delta = props.get("delta", "")
+                if delta:
+                    chunks.append(TextChunk(str(delta)))
+            elif event_type == "session.execution.failed":
+                self.last_failure = classify_failure(props.get("error"))
+            elif event_type == "session.step.started":
+                self.last_agent = str(props.get("agent") or "")
+
+        try:
+            response = await session.prompt(
+                prompt,
+                collect=True,
+                tool_executor=ToolExecutor(permissions=self.permissions),
+                on_event=on_event,
+            )
+        except OpencodeError as exc:
+            failure = OllamaError(str(exc))
+        except Exception as exc:  # noqa: BLE001 - forwarded to the caller
+            failure = exc
+
+        kind = _kind_from_error(self.last_failure, str(failure or ""))
+        if failure is not None:
+            return chunks, [], str(failure), kind
+        events = getattr(response, "events", None) or []
+        return chunks, list(iter_tool_events(events)), None, "unknown"
+
     async def chat_stream(self, history: Sequence[Message]) -> AsyncIterator[Any]:
-        """Stream text and tool results from OpenCode for the latest user message."""
+        """Stream text and tool results, failing over across providers if needed."""
         prompt = next(
             (message.content for message in reversed(history) if message.role == "user"),
             "",
@@ -166,53 +239,43 @@ class OpencodeBrain:
         ai = await self.start()
         if len(history) <= self._last_history_len:
             self.reset()
-        session = await self._ensure_session(ai)
         self._last_history_len = len(history)
 
-        queue: asyncio.Queue[Any] = asyncio.Queue()
-        response: Any = None
-        failure: BaseException | None = None
+        try:
+            models = await ai.client.model_list()
+        except OpencodeError as exc:
+            raise OllamaError(str(exc)) from exc
+        chain = self.policy.plan(self._opencode_model(), models)
+        candidate = self.policy.next_available(chain)
+        if candidate is None:
+            raise OllamaError(f"No model available: {self._opencode_model()}")
+        if candidate.id != chain[0].id:
+            self.failover_reason = f"cooldown/budget: {chain[0].id} -> {candidate.id}"
+            self.model = candidate.id
 
-        async def on_event(event: Any) -> None:
-            props = getattr(event, "properties", None) or {}
-            if getattr(event, "type", "") == "session.text.delta":
-                delta = props.get("delta", "")
-                if delta:
-                    queue.put_nowait(TextChunk(str(delta)))
-            elif getattr(event, "type", "") == "session.execution.failed":
-                self.last_failure = classify_failure(props.get("error"))
-            elif getattr(event, "type", "") == "session.step.started":
-                self.last_agent = str(props.get("agent") or "")
+        session = await self._ensure_session(ai, candidate)
+        self.policy.record_usage(candidate.id)
 
-        async def produce() -> None:
-            nonlocal response, failure
-            try:
-                response = await session.prompt(
-                    prompt,
-                    collect=True,
-                    tool_executor=ToolExecutor(permissions=self.permissions),
-                    on_event=on_event,
-                )
-            except OpencodeError as exc:
-                failure = OllamaError(str(exc))
-            except Exception as exc:  # noqa: BLE001 - forwarded to the caller
-                failure = exc
-            finally:
-                queue.put_nowait(None)
+        tried: set[str] = set()
+        for _ in range(len(chain) + 1):
+            tried.add(candidate.id)
+            chunks, tool_items, error, kind = await self._run_once(session, prompt)
+            if error is None:
+                for chunk in chunks:
+                    yield chunk
+                for item in tool_items:
+                    if isinstance(item, ToolCallEvent):
+                        continue
+                    text = item.output or (str(item.error) if item.error else "")
+                    yield ToolResultEvent(item.tool, str(text))
+                return
 
-        worker = asyncio.create_task(produce())
-        while True:
-            item = await queue.get()
-            if item is None:
-                break
-            yield item
-        await worker
-        if failure is not None:
-            raise failure
-
-        events = getattr(response, "events", None) or []
-        for item in iter_tool_events(events):
-            if isinstance(item, ToolCallEvent):
-                continue
-            text = item.output or (str(item.error) if item.error else "")
-            yield ToolResultEvent(item.tool, str(text))
+            self.policy.record_failure(candidate.id, kind)
+            nxt = self.policy.next_available(chain, exclude=tuple(tried))
+            if nxt is None or nxt.id in tried:
+                raise OllamaError(error)
+            self.failover_reason = f"{kind}: {candidate.id} -> {nxt.id}"
+            candidate = nxt
+            self.model = candidate.id
+            await self._ensure_session(ai, candidate)
+            self.policy.record_usage(candidate.id)
