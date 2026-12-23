@@ -1,6 +1,10 @@
-Status: ready-for-agent
+Status: ready-for-human
 Type: task
 Blocked by: 03
+
+## Comments
+
+- 2026-12-23 — implementation done in `daneel/mcp_tools.py`: in-process `MCPToolBridge("daneel")` with `oauth: false`, `codemode: false`, registering all `create_home_tools()` and `create_corp_tools()`. Passed to `AsyncOpendcode(mcp_servers=...)`; `uv run pytest -q` → 176 passed. Live smoke: `opencode/big-pickle` called `add_note` via MCP, note saved in SQLite. Awaiting user eye-check.
 
 # 05 — MCP-инструменты для доменных действий
 

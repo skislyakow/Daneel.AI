@@ -10,6 +10,7 @@ from typing import Any
 from opencode import (
     AsyncOpendcode,
     ExecutionFailure,
+    MCPToolBridge,
     OpencodeError,
     ToolCallEvent,
     ToolExecutor,
@@ -43,7 +44,10 @@ def _ollama_v1(base_url: str) -> str:
 
 
 def _default_factory(
-    workspace: Path, offline: bool, ollama_base_url: str
+    workspace: Path,
+    offline: bool,
+    ollama_base_url: str,
+    mcp_servers: dict[str, MCPToolBridge] | None = None,
 ) -> OpencodeFactory:
     """Build the SDK entry point with updates disabled by default."""
     settings: dict[str, Any] = {
@@ -58,6 +62,7 @@ def _default_factory(
             directory=str(workspace),
             config=settings,
             offline=offline,
+            mcp_servers=mcp_servers,
         )
 
     return factory
@@ -94,6 +99,7 @@ class OpencodeBrain:
         offline: bool = False,
         permissions: dict[str, str] | None = None,
         policy: ModelPolicy | None = None,
+        mcp_servers: dict[str, MCPToolBridge] | None = None,
         opencode_factory: OpencodeFactory | None = None,
     ) -> None:
         self.model = model or config.DEFAULT_MODEL
@@ -109,7 +115,10 @@ class OpencodeBrain:
         self.permissions = dict(permissions or DEFAULT_PERMISSIONS)
         self.policy = policy or ModelPolicy(local_model=config.DEFAULT_MODEL)
         self._factory = opencode_factory or _default_factory(
-            self.workspace, offline, ollama_base_url or config.DEFAULT_BASE_URL
+            self.workspace,
+            offline,
+            ollama_base_url or config.DEFAULT_BASE_URL,
+            mcp_servers,
         )
         self._ai: AsyncOpendcode | None = None
         self._session: Any = None
