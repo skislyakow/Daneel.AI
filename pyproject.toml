@@ -23,6 +23,7 @@ include = ["main.py", "daneel"]
 
 [dependency-groups]
 dev = [
+    "opencode-py @ git+https://github.com/skislyakow/opencode-py.git@d2494eb6ce3fe73ed5bd5af07ed9e3a8d8446b89",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
 ]
