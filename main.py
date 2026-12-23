@@ -6,15 +6,16 @@ import argparse
 import asyncio
 import os
 import sys
+from collections.abc import Awaitable, Callable
 from io import TextIOWrapper
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from daneel.agents import DaneelRouter
 from daneel.agents.corp import create_corp_tools
 from daneel.agents.home import create_home_tools
 from daneel.cli import cli_confirmation
 from daneel.confirmation import install_confirmation
-from daneel.config import PreferencesStore, Settings, load_env_file
+from daneel.config import PreferencesStore, Settings, load_env_file, resolve_brain
 from daneel.core import Conversation, OllamaClient, OllamaError
 from daneel.i18n import (
     UILanguage,
@@ -27,6 +28,9 @@ from daneel.tools import ToolRegistry
 from daneel.tools.filesystem import create_filesystem_tools, create_write_tools
 from daneel.tui import DaneelApp
 
+if TYPE_CHECKING:
+    from daneel.opencode_brain import OpencodeBrain
+
 # Windows consoles may use cp1251, which cannot encode emoji.
 cast(TextIOWrapper, sys.stdout).reconfigure(encoding="utf-8")
 cast(TextIOWrapper, sys.stderr).reconfigure(encoding="utf-8")
@@ -34,28 +38,36 @@ cast(TextIOWrapper, sys.stderr).reconfigure(encoding="utf-8")
 EXIT_KEYS = {"exit", "quit", "выход"}
 
 
-async def run_cli(language: UILanguage, conversation: Conversation) -> None:
+async def run_cli(
+    language: UILanguage,
+    conversation: Conversation,
+    closer: Callable[[], Awaitable[None]] | None = None,
+) -> None:
     """Run the simple text mode without a full-screen interface."""
     print(t(language, "cli_started"))
     print(t(language, "cli_exit_hint") + "\n")
 
-    while True:
-        user_input = input(t(language, "cli_prompt"))
-        if user_input.strip().lower() in EXIT_KEYS:
-            print(t(language, "cli_goodbye"))
-            break
-        if not user_input.strip():
-            continue
+    try:
+        while True:
+            user_input = input(t(language, "cli_prompt"))
+            if user_input.strip().lower() in EXIT_KEYS:
+                print(t(language, "cli_goodbye"))
+                break
+            if not user_input.strip():
+                continue
 
-        conversation.select_model(user_input)
-        print(t(language, "cli_answer_prefix"), end="", flush=True)
-        try:
-            async for chunk in conversation.stream_answer(user_input):
-                print(chunk, end="", flush=True)
-        except OllamaError as exc:
-            detail = t(language, exc.message_key, detail=exc.detail)
-            print("\n" + t(language, "cli_error", message=detail), end="")
-        print("\n")
+            conversation.select_model(user_input)
+            print(t(language, "cli_answer_prefix"), end="", flush=True)
+            try:
+                async for chunk in conversation.stream_answer(user_input):
+                    print(chunk, end="", flush=True)
+            except OllamaError as exc:
+                detail = t(language, exc.message_key, detail=exc.detail)
+                print("\n" + t(language, "cli_error", message=detail), end="")
+            print("\n")
+    finally:
+        if closer is not None:
+            await closer()
 
 
 def main() -> None:
@@ -100,6 +112,12 @@ def main() -> None:
         default=None,
         help="model selection mode (overrides DANEEL_ROUTER)",
     )
+    parser.add_argument(
+        "--brain",
+        choices=("legacy", "opencode"),
+        default=None,
+        help="agent runtime (overrides DANEEL_BRAIN)",
+    )
     args = parser.parse_args()
 
     load_env_file()
@@ -139,6 +157,8 @@ def main() -> None:
         settings = settings.with_overrides(think=args.think == "on")
     if args.router:
         settings = settings.with_overrides(auto_route=args.router == "auto")
+    if args.brain:
+        settings = settings.with_overrides(brain=resolve_brain(args.brain))
     if any((args.model, args.think, args.router)):
         remember.update(settings.model_mode.to_dict())
     if remember:
@@ -153,8 +173,17 @@ def main() -> None:
         tools.extend(create_filesystem_tools(settings.workspace))
     if settings.enable_write_tools:
         tools.extend(create_write_tools(settings.workspace))
+    if settings.brain == "opencode":
+        from daneel.opencode_brain import OpencodeBrain
+
+        client: OllamaClient | OpencodeBrain = OpencodeBrain(
+            model=settings.model,
+            workspace=settings.workspace,
+        )
+    else:
+        client = OllamaClient.from_settings(settings)
     conversation = Conversation(
-        OllamaClient.from_settings(settings),
+        client,
         tools=ToolRegistry(tools),
         auto_route=settings.model_mode.auto_route,
         manual_model=settings.model_mode.model,
@@ -162,11 +191,13 @@ def main() -> None:
     )
 
     if args.cli:
-        install_confirmation(
-            conversation, cli_confirmation(settings.ui_language)
-        )
+        if settings.brain == "legacy":
+            install_confirmation(
+                conversation, cli_confirmation(settings.ui_language)
+            )
         try:
-            asyncio.run(run_cli(settings.ui_language, conversation))
+            closer = client.aclose if isinstance(client, OpencodeBrain) else None
+            asyncio.run(run_cli(settings.ui_language, conversation, closer))
         finally:
             store.close()
     else:

@@ -1,8 +1,14 @@
-Status: ready-for-agent
+Status: resolved
 Type: task
 Blocked by: 02
 
 # 03 — Адаптер событий и флаг ядра
+
+## Comments
+
+- 2026-12-23 — claimed on C:\Code\Daneel.AI (branch feature/opencode-brain-03). SDK 1.3.0 closed all GAP, dependency switched to PyPI `opencode-py>=1.3.0`.
+- 2026-12-23 — implementation done: `daneel/opencode_brain.py`, `DANEEL_BRAIN`/`--brain`, lazy SDK import, config passed via SDK dict (not `opencode.jsonc` to avoid overriding global config), `uv run pytest -q` → 165 passed. Live CLI and TUI smoke with `ollama/qwen2.5:1.5b` passed.
+- 2026-12-23 — user eye-check passed: local start with `--brain opencode`, manual `/model opencode/hy4-flash-free` switched provider in the same session. Ticket resolved; web auto-failover moved to ticket 06a.
 
 ## Цель
 

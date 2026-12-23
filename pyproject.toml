@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "httpx>=0.28.1",
+    "opencode-py>=1.3.0",
     "platformdirs>=4.12.4",
     "pyperclip>=1.11.0",
     "textual>=8.2.8",
@@ -23,7 +24,6 @@ include = ["main.py", "daneel"]
 
 [dependency-groups]
 dev = [
-    "opencode-py @ git+https://github.com/skislyakow/opencode-py.git@d2494eb6ce3fe73ed5bd5af07ed9e3a8d8446b89",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
 ]

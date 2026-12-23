@@ -62,6 +62,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
+    { name = "opencode-py" },
     { name = "platformdirs", version = "4.12.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "platformdirs", version = "4.14.8", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "pyperclip" },
@@ -70,7 +71,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "opencode-py" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
 ]
@@ -78,6 +78,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.28.1" },
+    { name = "opencode-py", specifier = ">=1.3.0" },
     { name = "platformdirs", specifier = ">=4.12.4" },
     { name = "pyperclip", specifier = ">=1.11.0" },
     { name = "textual", specifier = ">=8.2.8" },
@@ -85,7 +86,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "opencode-py", git = "https://github.com/skislyakow/opencode-py.git?rev=d2494eb6ce3fe73ed5bd5af07ed9e3a8d8446b89" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-asyncio", specifier = ">=1.5.0" },
 ]
@@ -206,12 +206,16 @@ wheels = [
 
 [[package]]
 name = "opencode-py"
-version = "0.9.0"
-source = { git = "https://github.com/skislyakow/opencode-py.git?rev=d2494eb6ce3fe73ed5bd5af07ed9e3a8d8446b89#d2494eb6ce3fe73ed5bd5af07ed9e3a8d8446b89" }
+version = "1.3.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
     { name = "pydantic" },
     { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/b1/c8/e87b6673287502a4dab1b39d0bb61fb8800700bb85b4941b10529e7e0665/opencode_py-1.3.0.tar.gz", hash = "sha256:cb3060bbedc6abcc243275fbf892c0924b2f7caaba6f80f7c8f3cb433274db55", size = 110646, upload-time = "2026-12-21T20:17:57.714Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ac/31/d69380b33b41806a33501485158f8c61b720d1121d3989fde8cd7731bfe5/opencode_py-1.3.0-py3-none-any.whl", hash = "sha256:6886b638120b963248c0d29d869c6c7d473b7b796485ff40e09d37c393ad4f3b", size = 58086, upload-time = "2026-12-21T20:17:56.608Z" },
 ]
 
 [[package]]

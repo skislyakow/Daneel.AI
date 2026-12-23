@@ -149,6 +149,10 @@ Right-click text selected in the chat log to copy just that fragment. Right-clic
 
 Copying uses the terminal clipboard protocol (OSC52), which works in most terminals but not in all of them.
 
+## 🧠 Agent runtime
+
+`DANEEL_BRAIN=legacy` (default) uses the built-in Ollama client. `DANEEL_BRAIN=opencode` (or `--brain opencode`) runs the conversation through [OpenCode](https://opencode.ai) via `opencode-py>=1.3.0`; OpenCode 2.x must be installed or downloaded by the SDK, and Ollama models are addressed as `ollama/<model>`. In this mode server-side `shell`/`edit`/`write` permissions are denied by default until the TUI confirmation dialog is wired up.
+
 ## 💾 Session history
 
 Every completed exchange is saved automatically to a local SQLite database, so the context survives `Ctrl+C`.

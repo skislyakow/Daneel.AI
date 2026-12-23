@@ -28,6 +28,7 @@ DEFAULT_NUM_CTX = 4096
 DEFAULT_NUM_PREDICT = 512
 DEFAULT_TEMPERATURE = 0.4
 DEFAULT_KEEP_ALIVE = "30m"
+DEFAULT_BRAIN = "legacy"
 DB_FILENAME = "sessions.sqlite3"
 PREFERENCES_FILENAME = "settings.json"
 
@@ -80,6 +81,14 @@ def resolve_auto_route(value: str | None) -> bool:
     if mode in {"manual", "вручную", "off", "0", "false", "no", "выкл"}:
         return False
     return DEFAULT_AUTO_ROUTE
+
+
+def resolve_brain(value: str | None) -> str:
+    """Resolve the agent runtime: legacy core or OpenCode."""
+    if value is None:
+        return DEFAULT_BRAIN
+    mode = value.strip().lower()
+    return mode if mode in {"legacy", "opencode"} else DEFAULT_BRAIN
 
 
 @dataclass(slots=True)
@@ -284,6 +293,7 @@ class Settings:
     num_predict: int = DEFAULT_NUM_PREDICT
     temperature: float = DEFAULT_TEMPERATURE
     keep_alive: str = DEFAULT_KEEP_ALIVE
+    brain: str = DEFAULT_BRAIN
 
     @property
     def model(self) -> str:
@@ -325,6 +335,7 @@ class Settings:
             num_predict=int(env.get("DANEEL_NUM_PREDICT", str(DEFAULT_NUM_PREDICT))),
             temperature=float(env.get("DANEEL_TEMPERATURE", str(DEFAULT_TEMPERATURE))),
             keep_alive=env.get("DANEEL_KEEP_ALIVE", DEFAULT_KEEP_ALIVE),
+            brain=resolve_brain(env.get("DANEEL_BRAIN")),
         )
 
     def with_overrides(
@@ -335,6 +346,7 @@ class Settings:
         model: str | None = None,
         think: bool | None = None,
         auto_route: bool | None = None,
+        brain: str | None = None,
     ) -> Settings:
         """Return a copy with CLI values overriding the environment."""
         return Settings(
@@ -351,4 +363,5 @@ class Settings:
             num_predict=self.num_predict,
             temperature=self.temperature,
             keep_alive=self.keep_alive,
+            brain=resolve_brain(brain) if brain is not None else self.brain,
         )

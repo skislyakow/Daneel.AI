@@ -16,7 +16,9 @@
 - Источник истины истории — SQLite Daneel; сессии OpenCode хранят только идентификатор и служебные данные.
 - Пробелы `opencode-py` ведутся отдельно в `docs/opencode-py-gaps.md`.
 - Тикет 01 реализован и подтверждён пользователем 2026-12-15: тестовые фичи удалены, `uv run pytest -q` → 160 passed. Глаз-чек пройден, статус `resolved`.
-- Тикет 02 (spike) выполнен и принят пользователем 2026-12-15. Адаптер возможен через `ask_stream(collect=True)`; модель переключается только `v2_api_session_switch_model` после discovery; PyPI 0.8.0 несовместим с v2, взят master 0.9.0 из git. GAP-ы SDK не блокируют тикет 03.
+- Тикет 02 (spike) выполнен и принят пользователем 2026-12-15.
+- 2026-12-23: в `opencode-py` 1.3.0 закрыты все GAP из `docs/opencode-py-gaps.md`: typed events, `use_model`, failover `on_event`/`classify_failure`, async `ToolExecutor.confirm`, `MCPToolBridge`, `offline=True`, v2-only API. Зависимость переведена на PyPI `opencode-py>=1.3.0`.
+- Тикет 03 реализован в ветке `feature/opencode-brain-03`, ожидает глаз-чека пользователя; `resolved` не выставлять до подтверждения.
 
 ## Fog
 
