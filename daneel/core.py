@@ -302,7 +302,9 @@ class Conversation:
             text, auto_route=self.auto_route, manual_model=self.manual_model
         )
         self.active_agent = self.agent_router.route(text)
-        if self.active_agent.name != "general":
+        if self.active_agent.name != "general" and getattr(
+            self.client, "force_heavy_for_roles", True
+        ):
             self.client.model = config.HEAVY_MODEL
         self.client.system_prompt = (
             f"{self.base_system_prompt} {self.active_agent.system_prompt}".strip()

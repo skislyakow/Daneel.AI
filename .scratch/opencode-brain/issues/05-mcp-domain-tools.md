@@ -1,4 +1,4 @@
-Status: claimed
+Status: ready-for-human
 Type: task
 Blocked by: 03
 
@@ -7,7 +7,8 @@ Blocked by: 03
 - 2026-12-23 — initial implementation: `MCPToolBridge("daneel")` with `oauth: false`, `codemode: false`, registering all `create_home_tools()` and `create_corp_tools()`.
 - 2026-12-24 — self-check found and fixed two real issues: Windows `localhost`→IPv6 discovery (now Ollama `/api/tags` read explicitly with `package` for every installed model), and background asyncio loop / HTTP thread in Textual process (now `daneel/mcp_stdio.py` spawned by OpenCode as a local stdio MCP server; main process has no MCP threads).
 - 2026-12-24 — end-to-end verified via `OpencodeBrain` + stdio MCP with `opencode/big-pickle`: `add_note`, `list_notes`, `summarize_doc`, `draft_email` all executed, note in SQLite and `drafts/Report.md` created. `uv run pytest -q` → 178 passed.
-- 2026-12-24 — **open issue:** headless Textual pilot (`App.run_test()`) hangs on Windows when the OpenCode session has MCP tools, while the direct `OpencodeBrain` path works. Recorded as GAP-09. Ticket stays `claimed` until TUI path is confirmed.
+- 2026-12-24 — **open issue:** headless Textual pilot (`App.run_test()`) hangs on Windows when the OpenCode session has MCP tools, while the direct `OpencodeBrain` path and real TUI work. Recorded as GAP-09.
+- 2026-12-24 — user eye-check in real TUI: startup and chat on `opencode/hy4-flash-free` worked, no hang. Then «запомни: проверка MCP в TUI» revealed two bugs: `home` role reset model to `qwen3.5:4b` and explicit Ollama model lacked `limit.context` → context overflow. Fixed both (`force_heavy_for_roles = False` in `OpencodeBrain`, `limit.context` from `/api/tags`), `uv run pytest -q` → 180 passed. Self-check reproduced exact scenario: model stayed `opencode/hy4-flash-free`, `add_note` saved note, `list_notes` recalled it. Awaiting final user confirmation.
 
 # 05 — MCP-инструменты для доменных действий
 

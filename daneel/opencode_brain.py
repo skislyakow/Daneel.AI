@@ -53,13 +53,18 @@ def _ollama_models(base_url: str) -> dict[str, dict[str, Any]]:
         models = response.json().get("models", [])
     except (httpx.HTTPError, ValueError):
         return {}
-    return {
-        str(item["name"]): {
-            "package": "@opencode/ai/providers/openai-compatible"
+    result: dict[str, dict[str, Any]] = {}
+    for item in models:
+        if not isinstance(item, dict) or not item.get("name"):
+            continue
+        details = item.get("details") or {}
+        raw_context = details.get("context_length") if isinstance(details, dict) else None
+        context = min(int(raw_context), 131072) if isinstance(raw_context, int) else 32768
+        result[str(item["name"])] = {
+            "package": "@opencode/ai/providers/openai-compatible",
+            "limit": {"context": max(context, 4096), "output": 8192},
         }
-        for item in models
-        if isinstance(item, dict) and item.get("name")
-    }
+    return result
 
 
 def _default_factory(
@@ -142,6 +147,7 @@ class OpencodeBrain:
         self.system_prompt = system_prompt or build_system_prompt(DEFAULT_REPLY_LANGUAGE)
         self.tools = list(tools or [])
         self.think = think
+        self.force_heavy_for_roles = False
         self.num_ctx = config.DEFAULT_NUM_CTX
         self.num_predict = config.DEFAULT_NUM_PREDICT
         self.temperature = config.DEFAULT_TEMPERATURE

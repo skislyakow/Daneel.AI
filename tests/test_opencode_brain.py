@@ -4,8 +4,8 @@ import httpx
 from opencode import OpencodeError
 
 from daneel import opencode_brain
-from daneel.config import DEFAULT_BRAIN, resolve_brain
-from daneel.core import Message, OllamaError, TextChunk, ToolResultEvent
+from daneel.config import DEFAULT_BRAIN, HEAVY_MODEL, LIGHT_MODEL, resolve_brain
+from daneel.core import Conversation, Message, OllamaClient, OllamaError, TextChunk, ToolResultEvent
 from daneel.opencode_brain import OpencodeBrain, _ollama_v1
 
 
@@ -128,14 +128,46 @@ def test_ollama_models_from_tags(monkeypatch: Any) -> None:
         assert url == "http://127.0.0.1:11434/api/tags"
         return httpx.Response(
             200,
-            json={"models": [{"name": "qwen2.5:1.5b"}]},
+            json={
+                "models": [
+                    {"name": "qwen3.5:4b", "details": {"context_length": 262144}}
+                ]
+            },
             request=httpx.Request("GET", url),
         )
 
     monkeypatch.setattr(opencode_brain.httpx, "get", fake_get)
     assert opencode_brain._ollama_models("http://localhost:11434") == {
-        "qwen2.5:1.5b": {"package": "@opencode/ai/providers/openai-compatible"}
+        "qwen3.5:4b": {
+            "package": "@opencode/ai/providers/openai-compatible",
+            "limit": {"context": 131072, "output": 8192},
+        }
     }
+
+
+def test_home_role_does_not_override_opencode_model() -> None:
+    brain = OpencodeBrain(
+        model="opencode/hy4-flash-free",
+        opencode_factory=lambda: FakeOpendcode([]),
+    )
+    conversation = Conversation(
+        brain, auto_route=False, manual_model="opencode/hy4-flash-free"
+    )
+
+    conversation.select_model("запомни: проверка MCP в TUI")
+
+    assert conversation.active_agent.name == "home"
+    assert brain.model == "opencode/hy4-flash-free"
+
+
+def test_legacy_home_role_still_forces_heavy_model() -> None:
+    client = OllamaClient(model=LIGHT_MODEL)
+    conversation = Conversation(client)
+
+    conversation.select_model("запомни: проверка")
+
+    assert conversation.active_agent.name == "home"
+    assert client.model == HEAVY_MODEL
 
 
 def test_resolve_brain_defaults_to_legacy() -> None:
