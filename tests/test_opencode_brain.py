@@ -3,7 +3,7 @@ from typing import Any
 import httpx
 from opencode import OpencodeError
 
-from daneel import opencode_brain
+from daneel import config, opencode_brain
 from daneel.config import DEFAULT_BRAIN, HEAVY_MODEL, LIGHT_MODEL, resolve_brain
 from daneel.core import Conversation, Message, OllamaClient, OllamaError, TextChunk, ToolResultEvent
 from daneel.opencode_brain import OpencodeBrain, _ollama_v1
@@ -142,7 +142,7 @@ def test_ollama_models_from_tags(monkeypatch: Any) -> None:
     assert opencode_brain._ollama_models("http://localhost:11434") == {
         "qwen3.5:4b": {
             "package": "@opencode/ai/providers/openai-compatible",
-            "limit": {"context": 131072, "output": 8192},
+            "limit": {"context": 32768, "output": 8192},
         }
     }
 
@@ -160,6 +160,20 @@ def test_home_role_does_not_override_opencode_model() -> None:
 
     assert conversation.active_agent.name == "home"
     assert brain.model == "opencode/hy4-flash-free"
+
+
+def test_opencode_runtime_never_switches_model() -> None:
+    brain = OpencodeBrain(
+        model="opencode/hy4-flash-free",
+        opencode_factory=lambda: FakeOpendcode([]),
+    )
+    conversation = Conversation(
+        brain, auto_route=True, manual_model=config.DEFAULT_MODEL
+    )
+
+    for text in ("Привет", "запомни: тест", "найди ошибки в app.log"):
+        conversation.select_model(text)
+        assert brain.model == "opencode/hy4-flash-free"
 
 
 def test_legacy_home_role_still_forces_heavy_model() -> None:

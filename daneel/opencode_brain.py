@@ -60,7 +60,7 @@ def _ollama_models(base_url: str) -> dict[str, dict[str, Any]]:
             continue
         details = item.get("details") or {}
         raw_context = details.get("context_length") if isinstance(details, dict) else None
-        context = min(int(raw_context), 131072) if isinstance(raw_context, int) else 32768
+        context = min(int(raw_context), 32768) if isinstance(raw_context, int) else 32768
         result[str(item["name"])] = {
             "package": "@opencode/ai/providers/openai-compatible",
             "limit": {"context": max(context, 4096), "output": 8192},
@@ -77,7 +77,8 @@ def _default_factory(
 ) -> OpencodeFactory:
     """Build the SDK entry point with updates disabled by default."""
     ollama: dict[str, Any] = {
-        "settings": {"baseURL": _ollama_v1(ollama_base_url)}
+        "settings": {"baseURL": _ollama_v1(ollama_base_url)},
+        "body": {"options": {"num_ctx": 32768}},
     }
     models = _ollama_models(ollama_base_url)
     if models:
@@ -150,6 +151,7 @@ class OpencodeBrain:
         self.tools = list(tools or [])
         self.think = think
         self.force_heavy_for_roles = False
+        self.uses_model_router = False
         self.num_ctx = config.DEFAULT_NUM_CTX
         self.num_predict = config.DEFAULT_NUM_PREDICT
         self.temperature = config.DEFAULT_TEMPERATURE

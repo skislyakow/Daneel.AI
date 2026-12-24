@@ -244,12 +244,27 @@ class Preferences:
         )
 
 
+def environ_without_dotenv_overrides(
+    environ: Mapping[str, str], explicit_keys: set[str], has_saved_model: bool
+) -> dict[str, str]:
+    """Let a saved /model choice outrank defaults from a local .env file."""
+    if not has_saved_model:
+        return dict(environ)
+    keys = {"DANEEL_MODEL", "DANEEL_THINK", "DANEEL_ROUTER"}
+    return {
+        key: value
+        for key, value in environ.items()
+        if key not in keys or key in explicit_keys
+    }
+
+
 @dataclass(slots=True)
 class PreferencesStore:
     """Load and atomically persist user preferences."""
 
     path: Path
     preferences: Preferences = field(default_factory=Preferences)
+    has_saved_model: bool = False
 
     @classmethod
     def load(cls, path: Path | None = None) -> PreferencesStore:
@@ -259,7 +274,11 @@ class PreferencesStore:
             data = json.loads(target.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return cls(target)
-        return cls(target, Preferences.from_dict(data))
+        return cls(
+            target,
+            Preferences.from_dict(data),
+            has_saved_model=isinstance(data, dict) and "model" in data,
+        )
 
     def update(self, **changes: object) -> None:
         """Merge changes and write them to disk."""

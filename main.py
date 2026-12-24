@@ -15,7 +15,13 @@ from daneel.agents.corp import create_corp_tools
 from daneel.agents.home import create_home_tools
 from daneel.cli import cli_confirmation
 from daneel.confirmation import install_confirmation
-from daneel.config import PreferencesStore, Settings, load_env_file, resolve_brain
+from daneel.config import (
+    PreferencesStore,
+    Settings,
+    environ_without_dotenv_overrides,
+    load_env_file,
+    resolve_brain,
+)
 from daneel.core import Conversation, OllamaClient, OllamaError
 from daneel.i18n import (
     UILanguage,
@@ -120,14 +126,18 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    explicit_env = set(os.environ)
     load_env_file()
     preferences = PreferencesStore.load()
+    environ = environ_without_dotenv_overrides(
+        os.environ, explicit_env, preferences.has_saved_model
+    )
     settings = Settings.from_env(
-        os.environ, preferences=preferences.preferences.with_environment(os.environ)
+        environ, preferences=preferences.preferences.with_environment(environ)
     )
     remember: dict[str, object] = {}
     if any(
-        key in os.environ
+        key in explicit_env
         for key in ("DANEEL_LANG", "DANEEL_REPLY", "DANEEL_THEME")
     ):
         remember = {
@@ -136,7 +146,7 @@ def main() -> None:
             "theme": settings.theme,
         }
     if any(
-        key in os.environ
+        key in explicit_env
         for key in ("DANEEL_MODEL", "DANEEL_THINK", "DANEEL_ROUTER")
     ):
         remember.update(settings.model_mode.to_dict())

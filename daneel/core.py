@@ -297,10 +297,11 @@ class Conversation:
         self.messages.clear()
 
     def select_model(self, text: str) -> None:
-        """Choose the model and agent profile for a message."""
-        self.client.model = self.router.choose(
-            text, auto_route=self.auto_route, manual_model=self.manual_model
-        )
+        """Choose the agent profile and, for legacy runtime, the model."""
+        if getattr(self.client, "uses_model_router", True):
+            self.client.model = self.router.choose(
+                text, auto_route=self.auto_route, manual_model=self.manual_model
+            )
         self.active_agent = self.agent_router.route(text)
         if self.active_agent.name != "general" and getattr(
             self.client, "force_heavy_for_roles", True

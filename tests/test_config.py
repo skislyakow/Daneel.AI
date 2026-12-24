@@ -7,6 +7,7 @@ from daneel.config import (
     Preferences,
     PreferencesStore,
     Settings,
+    environ_without_dotenv_overrides,
     load_env_file,
 )
 
@@ -187,3 +188,20 @@ def test_brain_and_web_daily_limit_from_env() -> None:
     assert settings.brain == "opencode"
     assert settings.web_daily_limit == 25
     assert Settings.from_env({"DANEEL_BRAIN": "unknown"}).brain == "legacy"
+
+def test_dotenv_does_not_override_saved_model() -> None:
+    environ = {"DANEEL_MODEL": "qwen3.5:4b", "DANEEL_LANG": "ru"}
+    settings = Settings.from_env(
+        environ_without_dotenv_overrides(
+            environ, explicit_keys=set(), has_saved_model=True
+        ),
+        preferences=Preferences(model_mode=ModelMode(model="opencode/hy4-flash-free")),
+    )
+
+    assert settings.model == "opencode/hy4-flash-free"
+    assert settings.ui_language == "ru"
+
+    explicit = {"DANEEL_MODEL": "groq/llama-3.3-70b-versatile"}
+    assert environ_without_dotenv_overrides(
+        {**environ, **explicit}, explicit_keys={"DANEEL_MODEL"}, has_saved_model=True
+    )["DANEEL_MODEL"] == "groq/llama-3.3-70b-versatile"
