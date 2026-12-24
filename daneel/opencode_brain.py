@@ -68,14 +68,12 @@ def _ollama_models(base_url: str) -> dict[str, dict[str, Any]]:
     return result
 
 
-def _default_factory(
-    workspace: Path,
-    offline: bool,
+def opencode_settings(
     ollama_base_url: str,
-    mcp_servers: dict[str, MCPToolBridge] | None = None,
     mcp_command: list[str] | None = None,
-) -> OpencodeFactory:
-    """Build the SDK entry point with updates disabled by default."""
+    ask_actions: tuple[str, ...] = ("shell", "bash", "write", "edit", "patch"),
+) -> dict[str, Any]:
+    """Build the OpenCode server config with explicit ask-permissions."""
     ollama: dict[str, Any] = {
         "settings": {"baseURL": _ollama_v1(ollama_base_url)},
         "body": {"options": {"num_ctx": 32768}},
@@ -86,6 +84,10 @@ def _default_factory(
     settings: dict[str, Any] = {
         "update": "disable",
         "providers": {"ollama": ollama},
+        "permissions": [
+            {"action": action, "resource": "*", "effect": "ask"}
+            for action in ask_actions
+        ],
     }
     if mcp_command:
         settings["mcp"] = {
@@ -98,6 +100,18 @@ def _default_factory(
                 }
             }
         }
+    return settings
+
+
+def _default_factory(
+    workspace: Path,
+    offline: bool,
+    ollama_base_url: str,
+    mcp_servers: dict[str, MCPToolBridge] | None = None,
+    mcp_command: list[str] | None = None,
+) -> OpencodeFactory:
+    """Build the SDK entry point with updates disabled by default."""
+    settings = opencode_settings(ollama_base_url, mcp_command)
 
     def factory() -> AsyncOpendcode:
         return AsyncOpendcode(

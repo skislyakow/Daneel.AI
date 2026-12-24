@@ -125,6 +125,20 @@ def test_ollama_base_url_normalization() -> None:
     assert _ollama_v1("http://127.0.0.1:5678/v1") == "http://127.0.0.1:5678/v1"
 
 
+def test_opencode_settings_require_permission_for_write_and_shell(
+    monkeypatch: Any,
+) -> None:
+    monkeypatch.setattr(opencode_brain, "_ollama_models", lambda base: {})
+    settings = opencode_brain.opencode_settings("http://localhost:11434")
+
+    ask = {
+        rule["action"]
+        for rule in settings["permissions"]
+        if rule["effect"] == "ask"
+    }
+    assert {"shell", "write", "edit"} <= ask
+
+
 def test_ollama_models_from_tags(monkeypatch: Any) -> None:
     def fake_get(url: str, timeout: float = 3.0) -> httpx.Response:
         assert url == "http://127.0.0.1:11434/api/tags"
