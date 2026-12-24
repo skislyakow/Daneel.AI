@@ -1,8 +1,9 @@
-"""Expose Daneel's domain tools to OpenCode via an in-process MCP bridge."""
+"""Expose Daneel's domain tools to OpenCode via an in-process MCP registry."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from opencode import MCPToolBridge
 
@@ -12,11 +13,22 @@ from .storage import SessionStore
 from .tools import FunctionTool
 
 
+def _run_sync(coro: Any) -> str:
+    """Run a non-awaiting tool coroutine without creating an event loop."""
+    try:
+        coro.send(None)
+    except StopIteration as stop:
+        return str(stop.value)
+    finally:
+        coro.close()
+    raise RuntimeError(f"MCP tool must be synchronous: {coro}")
+
+
 def register_tool(bridge: MCPToolBridge, tool: FunctionTool) -> None:
     """Register a FunctionTool as an MCP tool with its original JSON schema."""
 
-    async def handler(**arguments: object) -> str:
-        return await tool.run(arguments)
+    def handler(**arguments: object) -> str:
+        return _run_sync(tool.run(arguments))
 
     bridge.add_tool(
         tool.name,
@@ -27,15 +39,11 @@ def register_tool(bridge: MCPToolBridge, tool: FunctionTool) -> None:
 
 
 def build_domain_bridge(store: SessionStore, workspace: Path) -> MCPToolBridge:
-    """Build the bridge with notes, log/document analysis and email drafts."""
+    """Build the MCP tool registry with notes, logs, documents and email drafts."""
     bridge = MCPToolBridge(
         "daneel",
-        config_overrides={"oauth": False, "codemode": False},
+        config_overrides={"protocol": "legacy", "codemode": False},
     )
-    tools = [
-        *create_home_tools(store),
-        *create_corp_tools(workspace),
-    ]
-    for tool in tools:
+    for tool in [*create_home_tools(store), *create_corp_tools(workspace)]:
         register_tool(bridge, tool)
     return bridge

@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+import httpx
 from opencode import (
     AsyncOpendcode,
     ExecutionFailure,
@@ -43,19 +44,53 @@ def _ollama_v1(base_url: str) -> str:
     return value if value.endswith("/v1") else f"{value}/v1"
 
 
+def _ollama_models(base_url: str) -> dict[str, dict[str, Any]]:
+    """Read installed Ollama models so OpenCode sees them without async discovery."""
+    native_url = _ollama_v1(base_url).removesuffix("/v1")
+    try:
+        response = httpx.get(f"{native_url}/api/tags", timeout=10.0)
+        response.raise_for_status()
+        models = response.json().get("models", [])
+    except (httpx.HTTPError, ValueError):
+        return {}
+    return {
+        str(item["name"]): {
+            "package": "@opencode/ai/providers/openai-compatible"
+        }
+        for item in models
+        if isinstance(item, dict) and item.get("name")
+    }
+
+
 def _default_factory(
     workspace: Path,
     offline: bool,
     ollama_base_url: str,
     mcp_servers: dict[str, MCPToolBridge] | None = None,
+    mcp_command: list[str] | None = None,
 ) -> OpencodeFactory:
     """Build the SDK entry point with updates disabled by default."""
+    ollama: dict[str, Any] = {
+        "settings": {"baseURL": _ollama_v1(ollama_base_url)}
+    }
+    models = _ollama_models(ollama_base_url)
+    if models:
+        ollama["models"] = models
     settings: dict[str, Any] = {
         "update": "disable",
-        "providers": {
-            "ollama": {"settings": {"baseURL": _ollama_v1(ollama_base_url)}}
-        },
+        "providers": {"ollama": ollama},
     }
+    if mcp_command:
+        settings["mcp"] = {
+            "servers": {
+                "daneel": {
+                    "type": "local",
+                    "command": mcp_command,
+                    "protocol": "legacy",
+                    "codemode": False,
+                }
+            }
+        }
 
     def factory() -> AsyncOpendcode:
         return AsyncOpendcode(
@@ -100,6 +135,7 @@ class OpencodeBrain:
         permissions: dict[str, str] | None = None,
         policy: ModelPolicy | None = None,
         mcp_servers: dict[str, MCPToolBridge] | None = None,
+        mcp_command: list[str] | None = None,
         opencode_factory: OpencodeFactory | None = None,
     ) -> None:
         self.model = model or config.DEFAULT_MODEL
@@ -119,6 +155,7 @@ class OpencodeBrain:
             offline,
             ollama_base_url or config.DEFAULT_BASE_URL,
             mcp_servers,
+            mcp_command,
         )
         self._ai: AsyncOpendcode | None = None
         self._session: Any = None

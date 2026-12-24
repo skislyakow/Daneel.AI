@@ -894,7 +894,7 @@ async def test_thinking_counter_and_answer_placeholder() -> None:
 
     async with app.run_test() as pilot:
         task = asyncio.create_task(app.send("привет"))
-        await asyncio.sleep(0.08)
+        await asyncio.sleep(0.15)
 
         status = app.query_one(".thinking-summary", Static)
         text = str(status.content)

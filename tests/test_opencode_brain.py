@@ -1,7 +1,9 @@
 from typing import Any
 
+import httpx
 from opencode import OpencodeError
 
+from daneel import opencode_brain
 from daneel.config import DEFAULT_BRAIN, resolve_brain
 from daneel.core import Message, OllamaError, TextChunk, ToolResultEvent
 from daneel.opencode_brain import OpencodeBrain, _ollama_v1
@@ -119,6 +121,21 @@ def _events() -> list[FakeEvent]:
 def test_ollama_base_url_normalization() -> None:
     assert _ollama_v1("http://localhost:11434/") == "http://127.0.0.1:11434/v1"
     assert _ollama_v1("http://127.0.0.1:5678/v1") == "http://127.0.0.1:5678/v1"
+
+
+def test_ollama_models_from_tags(monkeypatch: Any) -> None:
+    def fake_get(url: str, timeout: float = 3.0) -> httpx.Response:
+        assert url == "http://127.0.0.1:11434/api/tags"
+        return httpx.Response(
+            200,
+            json={"models": [{"name": "qwen2.5:1.5b"}]},
+            request=httpx.Request("GET", url),
+        )
+
+    monkeypatch.setattr(opencode_brain.httpx, "get", fake_get)
+    assert opencode_brain._ollama_models("http://localhost:11434") == {
+        "qwen2.5:1.5b": {"package": "@opencode/ai/providers/openai-compatible"}
+    }
 
 
 def test_resolve_brain_defaults_to_legacy() -> None:

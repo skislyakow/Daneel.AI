@@ -174,11 +174,16 @@ def main() -> None:
     if settings.enable_write_tools:
         tools.extend(create_write_tools(settings.workspace))
     if settings.brain == "opencode":
-        from daneel.mcp_tools import build_domain_bridge
         from daneel.model_policy import ModelPolicy
         from daneel.opencode_brain import OpencodeBrain
 
-        bridge = build_domain_bridge(store, settings.workspace)
+        mcp_command = [
+            sys.executable,
+            "-m",
+            "daneel.mcp_stdio",
+            str(settings.session_db),
+            str(settings.workspace),
+        ]
         client: OllamaClient | OpencodeBrain = OpencodeBrain(
             model=settings.model,
             workspace=settings.workspace,
@@ -188,7 +193,7 @@ def main() -> None:
                 store=store,
                 daily_limit=settings.web_daily_limit,
             ),
-            mcp_servers={"daneel": bridge},
+            mcp_command=mcp_command,
         )
     else:
         client = OllamaClient.from_settings(settings)

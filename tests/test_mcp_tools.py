@@ -1,6 +1,9 @@
+import asyncio
 from pathlib import Path
 
-from daneel.mcp_tools import build_domain_bridge
+import pytest
+
+from daneel.mcp_tools import _run_sync, build_domain_bridge
 from daneel.storage import SessionStore
 
 
@@ -67,6 +70,15 @@ def test_bridge_runs_note_and_corp_tools(tmp_path: Path) -> None:
     assert "Draft saved:" in draft_result
     assert (tmp_path / "drafts" / "Status.md").exists()
     store.close()
+
+
+def test_run_sync_rejects_awaiting_coroutine() -> None:
+    async def awaiting() -> str:
+        await asyncio.sleep(0)
+        return "never"
+
+    with pytest.raises(RuntimeError, match="must be synchronous"):
+        _run_sync(awaiting())
 
 
 def test_bridge_tool_respects_workspace_boundary(tmp_path: Path) -> None:
