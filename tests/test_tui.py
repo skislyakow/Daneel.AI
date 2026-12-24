@@ -765,7 +765,7 @@ async def test_session_delete_icon_asks_confirmation(
         await pilot.pause()
 
         popup = app.query_one("#suggestions", OptionList)
-        icon_x = popup.get_option_at_index(0).prompt.plain.index("✕") + 2
+        icon_x = popup.get_option_at_index(0).prompt.plain.index("✕") + 1
         delete_task = asyncio.create_task(
             pilot.click("#suggestions", offset=(icon_x, 0))
         )
@@ -1274,7 +1274,7 @@ async def test_right_click_in_input_with_empty_clipboard_is_noop(
     await http.aclose()
 
 
-async def test_suggestion_rows_have_two_columns_and_soft_side_bars() -> None:
+async def test_suggestion_rows_have_two_columns_and_flat_surface() -> None:
     http = mock_http()
     app = DaneelApp(Conversation(OllamaClient(client=http)))
 
@@ -1292,8 +1292,9 @@ async def test_suggestion_rows_have_two_columns_and_soft_side_bars() -> None:
         )
 
         assert popup.styles.border_top[0] in ("", "none")
-        assert popup.styles.border_left[0] == "vkey"
-        assert popup.styles.border_right[0] == "vkey"
+        assert popup.styles.border_left[0] in ("", "none")
+        assert popup.styles.border_right[0] in ("", "none")
+        assert popup.region.x == 3
 
     await http.aclose()
 

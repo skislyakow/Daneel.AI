@@ -171,23 +171,51 @@ class ConfirmScreen(ModalScreen[bool]):
         align: center middle;
     }
     #confirm-dialog {
-        width: 70%;
-        max-width: 80;
+        width: 60;
+        max-width: 96%;
         height: auto;
-        padding: 1 2;
-        border: round $warning;
-        background: $surface;
+        padding: 1 3;
+        border: none;
+        border-left: wide $primary;
+        background: $panel;
     }
-    #confirm-hint {
+    #confirm-header {
         height: 1;
+        align: left middle;
+    }
+    #confirm-title {
+        width: 1fr;
+    }
+    #confirm-esc {
+        width: auto;
         color: $text-muted;
+        text-align: right;
+    }
+    #confirm-question {
+        height: auto;
+        margin: 1 0;
     }
     #confirm-actions {
         height: auto;
-        align: center middle;
+        background: $panel-darken-1;
+        padding: 0;
+        align: left middle;
     }
-    Button {
-        margin: 1;
+    .confirm-hints {
+        width: 1fr;
+        overflow: hidden;
+        color: $text-muted;
+    }
+    #confirm-actions Button {
+        margin: 0 1;
+        min-width: 8;
+        border: none;
+        background: transparent;
+        color: $text-muted;
+    }
+    #confirm-actions Button:focus {
+        background: $primary;
+        color: $text;
     }
     """
 
@@ -205,16 +233,18 @@ class ConfirmScreen(ModalScreen[bool]):
     def compose(self) -> ComposeResult:
         """Build the question and the two decision buttons."""
         with Vertical(id="confirm-dialog"):
-            yield Static(
-                f"[bold]{t(self.language, self.title_key)}[/]",
-                id="confirm-title",
-            )
+            with Horizontal(id="confirm-header"):
+                yield Static(
+                    f"[bold]{t(self.language, self.title_key)}[/]",
+                    id="confirm-title",
+                )
+                yield Static("esc", id="confirm-esc")
             yield Static(self.question, id="confirm-question")
-            yield Static(
-                f"[dim]{t(self.language, 'confirm_hint')}[/]",
-                id="confirm-hint",
-            )
             with Horizontal(id="confirm-actions"):
+                yield Static(
+                    t(self.language, "confirm_hint"),
+                    classes="confirm-hints",
+                )
                 yield Button(
                     t(self.language, "confirm_allow"),
                     id="allow",
@@ -278,13 +308,15 @@ class DaneelApp(App[None]):
         background: $footer-background;
         border: none;
         border-left: heavy $primary;
-        padding: 1 1;
+        padding: 1 2 1 2;
+        margin: 0 1;
         color: $text;
     }
     .assistant {
         background: $panel-darken-1;
         border: none;
         padding: 1 1 1 2;
+        margin: 0 1;
         color: $text;
     }
     .error {
@@ -298,7 +330,7 @@ class DaneelApp(App[None]):
         height: auto;
     }
     #prompt {
-        margin: 0 2;
+        margin: 0 3;
         padding: 1 1;
         background: $footer-background;
         border: none;
@@ -313,21 +345,24 @@ class DaneelApp(App[None]):
     #suggestions {
         display: none;
         height: auto;
-        max-height: 8;
-        margin: 0 2;
+        max-height: 10;
+        margin: 0 3;
+        padding: 0 1;
         background: $panel;
         border: none;
-        border-left: vkey $menu-edge;
-        border-right: vkey $menu-edge;
+    }
+    #suggestions .option-list--highlight {
+        background: $primary-darken-3;
+        color: $text;
     }
     .thinking-summary {
         height: 1;
-        margin: 0 0 1 2;
+        margin: 0 1 1 3;
         color: $warning;
     }
     #workspace {
         height: 1;
-        margin: 0 2 1 2;
+        margin: 0 3 1 3;
         color: $text-muted;
     }
     #textual-toastrack {
