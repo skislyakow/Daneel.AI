@@ -18,7 +18,7 @@ from textual.message import Message
 from textual.notifications import SeverityLevel
 from textual.screen import ModalScreen
 from textual.timer import Timer
-from textual.widgets import Button, Header, OptionList, Static, TextArea
+from textual.widgets import Button, OptionList, Static, TextArea
 from textual.widgets._option_list import Option
 
 from .clipboard import read_text
@@ -168,7 +168,8 @@ class ConfirmScreen(ModalScreen[bool]):
 
     CSS = """
     ConfirmScreen {
-        align: center middle;
+        align: center top;
+        padding-top: 4;
     }
     #confirm-dialog {
         width: 60;
@@ -294,9 +295,15 @@ class DaneelApp(App[None]):
     Screen {
         background: $surface;
     }
+    #topbar {
+        height: 1;
+        padding: 0 3;
+        background: $panel-darken-2;
+        color: $text-muted;
+    }
     #log {
         height: 1fr;
-        padding: 1 2;
+        padding: 1 3;
     }
     .message {
         margin: 0 0 1 0;
@@ -304,19 +311,25 @@ class DaneelApp(App[None]):
         min-height: 3;
         content-align: left middle;
     }
+    .welcome {
+        min-height: 0;
+        margin: 0 0 1 0;
+        color: $text-muted;
+    }
     .user {
-        background: $footer-background;
+        background: $panel-darken-1;
         border: none;
         border-left: heavy $primary;
-        padding: 1 2 1 2;
-        margin: 0 1;
+        padding: 1 2;
+        margin: 0;
         color: $text;
     }
     .assistant {
-        background: $panel-darken-1;
+        background: transparent;
         border: none;
-        padding: 1 1 1 2;
-        margin: 0 1;
+        border-left: wide $border;
+        padding: 1 2;
+        margin: 0;
         color: $text;
     }
     .error {
@@ -328,19 +341,13 @@ class DaneelApp(App[None]):
     #composer {
         dock: bottom;
         height: auto;
+        background: $surface;
     }
-    #prompt {
+    #palette-hints {
+        display: none;
+        height: 1;
         margin: 0 3;
-        padding: 1 1;
-        background: $footer-background;
-        border: none;
-        border-left: heavy $primary;
-        content-align: left middle;
-    }
-    #prompt:focus {
-        border: none;
-        border-left: heavy $primary;
-        background-tint: transparent;
+        color: $text-muted;
     }
     #suggestions {
         display: none;
@@ -355,12 +362,30 @@ class DaneelApp(App[None]):
         background: $primary-darken-3;
         color: $text;
     }
+    #prompt {
+        margin: 0 3;
+        padding: 1 1;
+        background: $panel-darken-1;
+        border: none;
+        border-left: heavy $primary;
+        content-align: left middle;
+    }
+    #prompt:focus {
+        border: none;
+        border-left: heavy $primary;
+        background-tint: transparent;
+    }
     .thinking-summary {
         height: 1;
-        margin: 0 1 1 3;
+        margin: 0 0 1 3;
         color: $warning;
     }
     #workspace {
+        height: 1;
+        margin: 0 3;
+        color: $text-muted;
+    }
+    #hints {
         height: 1;
         margin: 0 3 1 3;
         color: $text-muted;
@@ -402,6 +427,7 @@ class DaneelApp(App[None]):
         self.current_session_id: int | None = None
         self._busy = False
         self._welcome: Static | None = None
+        self._topbar: Static | None = None
         self._workspace: Static | None = None
         self._transcript: list[str] = []
         self._last_answer: str | None = None
@@ -428,15 +454,20 @@ class DaneelApp(App[None]):
 
     def compose(self) -> ComposeResult:
         """Build the initial widget tree."""
-        yield Header()
+        self._topbar = Static("", id="topbar")
+        yield self._topbar
         with VerticalScroll(id="log"):
-            self._welcome = Static(t(self.lang, "welcome"), classes="message")
+            self._welcome = Static(
+                t(self.lang, "welcome"), classes="message welcome"
+            )
             yield self._welcome
         with Vertical(id="composer"):
+            yield Static(t(self.lang, "palette_hints"), id="palette-hints")
             yield OptionList(id="suggestions")
             yield PromptInput(
                 placeholder=t(self.lang, "prompt_placeholder"), id="prompt"
             )
+            yield Static(t(self.lang, "footer_hints"), id="hints")
             self._workspace = Static("", id="workspace")
             yield self._workspace
 
@@ -511,14 +542,23 @@ class DaneelApp(App[None]):
         self.query_one("#log", VerticalScroll).scroll_end(animate=False)
 
     def _render_status(self) -> None:
-        """Show the working directory and active model at the bottom."""
+        """Show the compact header and the workspace/model status line."""
+        client = self.conversation.client
+        model = getattr(client, "active_model", "") or client.model
+        if self._topbar is not None:
+            session = t(self.lang, "topbar_session")
+            if self.current_session_id is not None:
+                info = self.store.get_session(self.current_session_id)
+                if info is not None:
+                    session = info.title[:28]
+            self._topbar.update(f"Daneel.AI · {model} · {session}")
         if self._workspace is not None:
             self._workspace.update(
                 t(
                     self.lang,
                     "workspace",
                     path=self.workspace,
-                    model=self.conversation.client.model,
+                    model=model,
                     route=t(
                         self.lang,
                         "router_auto" if self.model_mode.auto_route else "router_manual",
@@ -531,6 +571,8 @@ class DaneelApp(App[None]):
         """Update language-dependent widgets and key bindings."""
         if self._welcome is not None:
             self._welcome.update(t(self.lang, "welcome"))
+        self.query_one("#hints", Static).update(t(self.lang, "footer_hints"))
+        self.query_one("#palette-hints", Static).update(t(self.lang, "palette_hints"))
         self._render_status()
         self.query_one("#prompt", PromptInput).placeholder = t(
             self.lang, "prompt_placeholder"
@@ -647,6 +689,7 @@ class DaneelApp(App[None]):
         option_list.set_options(options)
         option_list.highlighted = 0 if rows else None
         option_list.styles.display = "block"
+        self.query_one("#palette-hints", Static).styles.display = "block"
 
     def _command_rows(self) -> list[tuple[str, str, str, str | None]]:
         """Build the two-column command list shown when `/` is typed."""
@@ -852,6 +895,7 @@ class DaneelApp(App[None]):
         option_list = self._suggestion_list()
         option_list.styles.display = "none"
         option_list.clear_options()
+        self.query_one("#palette-hints", Static).styles.display = "none"
 
     def hide_suggestions(self) -> None:
         """Public wrapper used by the input widget."""
@@ -886,6 +930,7 @@ class DaneelApp(App[None]):
             else:
                 option_list.styles.display = "none"
                 option_list.clear_options()
+                self.query_one("#palette-hints", Static).styles.display = "none"
             return
         if not text.startswith("/") or " " in text:
             self._hide_suggestions()
@@ -1003,6 +1048,7 @@ class DaneelApp(App[None]):
             )
             return False
         self.current_session_id = session_id
+        self._render_status()
         await self._render_history(self.store.load_messages(session_id))
         self._toast(t(self.lang, "session_loaded", id=session_id))
         return True
@@ -1267,6 +1313,7 @@ class DaneelApp(App[None]):
                 self.current_session_id,
                 self.conversation.messages[start_len:],
             )
+            self._render_status()
         finally:
             self._busy = False
             prompt.disabled = False

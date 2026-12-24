@@ -26,6 +26,9 @@ REPLY_INSTRUCTIONS: Final[dict[ReplyLanguage, str]] = {
 
 STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
     "en": {
+        "footer_hints": "/ commands · enter send · shift+enter newline · ctrl+t language",
+        "palette_hints": "↑↓ move · enter select · esc close",
+        "topbar_session": "new session",
         "welcome": (
             "🤖 [bold cyan]Daneel.AI[/] — local agent, running offline.\n"
             "[dim]Type a message and press Enter. Ctrl+L clears the chat, "
@@ -140,6 +143,9 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "copy_last": "last answer only",
     },
     "ru": {
+        "footer_hints": "/ команды · enter отправить · shift+enter новая строка · ctrl+t язык",
+        "palette_hints": "↑↓ выбор · enter применить · esc закрыть",
+        "topbar_session": "новая сессия",
         "welcome": (
             "🤖 [bold cyan]Daneel.AI[/] — локальный агент, работает офлайн.\n"
             "[dim]Введите сообщение и нажмите Enter. Ctrl+L/Д очищает диалог, "

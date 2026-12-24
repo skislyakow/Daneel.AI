@@ -20,10 +20,11 @@ Type: task
 
 ## Comments
 
-- 2026-12-24 — first redesign pass done: `ConfirmScreen` in OpenCode dialog style (flat 60-wide surface, inset 3, header + `esc`, raised footer band with key hints and compact Allow/Deny buttons), `#suggestions` flat palette with inset 3 and highlighted row, messages/composer/status aligned to 3 cells. `uv run pytest -q` → 187 passed. Awaiting user eye-check.
+- 2026-12-24 — first pass: confirmation dialog and palette restyled.
+- 2026-12-24 — full pass: standard Textual `Header` replaced with compact `#topbar` (`Daneel.AI · model · session`), chat log blocks and composer aligned to 3-cell inset, footer hints (`#hints`) and palette hints (`#palette-hints`) added, `daneel`/`daneel-light` themes tuned to OpenCode's neutral gray scale with cyan accent, `ConfirmScreen` placed at the top quarter (`padding-top: 4`) with flat 60-wide layout and raised footer band. Geometry and Allow click verified headlessly; `uv run pytest -q` → 187 passed. Awaiting user eye-check (buttons included).
 
 ## Критерии готовности
 
-- Окно подтверждения и палитры визуально соответствуют OpenCode (плоские, отступ 3, футер с подсказками).
+- Весь интерфейс (шапка, лог, композер, палитры, окно подтверждения, темы) выдержан в стиле OpenCode.
 - Клавиши `Enter`/`y`/`Esc`/`n` и клики по кнопкам работают.
 - Все существующие тесты TUI проходят; пользователь подтвердил глаз-чек.

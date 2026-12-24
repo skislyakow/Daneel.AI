@@ -15,12 +15,12 @@ DANEEL_DARK = Theme(
     error="#E06C75",
     success="#7FBF7F",
     accent="#66D9EF",
-    foreground="#DDE6EE",
-    background="#11161C",
-    surface="#171F27",
-    panel="#1E2933",
+    foreground="#D4D4D4",
+    background="#0D0D0D",
+    surface="#141414",
+    panel="#1B1B1B",
     dark=True,
-    variables={"footer-background": "#1E2933", "menu-edge": "#3C5368"},
+    variables={"footer-background": "#191919", "menu-edge": "#333333"},
 )
 
 DANEEL_LIGHT = Theme(
@@ -31,12 +31,12 @@ DANEEL_LIGHT = Theme(
     error="#B23A48",
     success="#2F7A3E",
     accent="#007C91",
-    foreground="#21313F",
-    background="#F2F5F8",
-    surface="#E5EBF1",
-    panel="#D8E0E8",
+    foreground="#222222",
+    background="#FAFAFA",
+    surface="#F0F0F0",
+    panel="#E6E6E6",
     dark=False,
-    variables={"footer-background": "#D8E0E8", "menu-edge": "#B6C7D6"},
+    variables={"footer-background": "#EBEBEB", "menu-edge": "#C4C4C4"},
 )
 
 CUSTOM_THEMES: dict[str, Theme] = {
