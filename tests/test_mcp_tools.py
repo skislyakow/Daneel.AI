@@ -1,4 +1,7 @@
 import asyncio
+import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -79,6 +82,41 @@ def test_run_sync_rejects_awaiting_coroutine() -> None:
 
     with pytest.raises(RuntimeError, match="must be synchronous"):
         _run_sync(awaiting())
+
+
+def test_stdio_mcp_preserves_cyrillic(tmp_path: Path) -> None:
+    db = tmp_path / "sessions.sqlite3"
+    requests = [
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "add_note",
+                "arguments": {"title": "Проверка MCP", "content": "Кириллица"},
+            },
+        },
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "list_notes", "arguments": {}},
+        },
+    ]
+    payload = "\n".join(json.dumps(r, ensure_ascii=False) for r in requests) + "\n"
+    result = subprocess.run(
+        [sys.executable, "-m", "daneel.mcp_stdio", str(db), str(tmp_path)],
+        input=payload,
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+        timeout=30,
+        check=True,
+    )
+    responses = [json.loads(line) for line in result.stdout.splitlines()]
+    assert responses[1]["result"]["content"][0]["text"] == (
+        "#1 Проверка MCP — Кириллица"
+    )
 
 
 def test_bridge_tool_respects_workspace_boundary(tmp_path: Path) -> None:
