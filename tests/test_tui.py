@@ -22,6 +22,7 @@ from daneel.config import (
 )
 from daneel.core import Conversation, Message, OllamaClient
 from daneel.i18n import STRINGS, build_system_prompt
+from daneel.opencode_brain import OpencodeBrain
 from daneel.theme import available_themes
 from daneel.tools import FunctionTool, ToolRegistry
 from daneel.tools.filesystem import create_filesystem_tools
@@ -1520,3 +1521,25 @@ async def test_escape_closes_choice_menu() -> None:
 
     await http.aclose()
 
+
+async def test_tui_attaches_permission_callback_to_opencode_brain() -> None:
+    brain = OpencodeBrain(model="qwen3.5:4b", opencode_factory=lambda: None)
+    app = DaneelApp(Conversation(brain))
+
+    async with app.run_test() as pilot:
+        assert brain.confirm == app.confirm_opencode_permission
+        assert brain.permissions["shell"] == "ask"
+
+        allowed = asyncio.create_task(
+            app.confirm_opencode_permission("shell", {"resources": ["echo hi"]})
+        )
+        await pilot.pause(0.1)
+        await pilot.press("enter")
+        assert await allowed is True
+
+        denied = asyncio.create_task(
+            app.confirm_opencode_permission("shell", {"resources": ["del *"]})
+        )
+        await pilot.pause(0.1)
+        await pilot.press("escape")
+        assert await denied is False

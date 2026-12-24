@@ -48,7 +48,9 @@ class FakeSession:
     ) -> FakeResponse:
         self.prompts.append(text)
         if self.on_prompt is not None:
-            return await self.on_prompt(self, text, on_event)
+            return await self.on_prompt(
+                self, text, on_event, tool_executor=tool_executor
+            )
         for event in self.events:
             if event.type == "session.text.delta" and on_event is not None:
                 await on_event(event)
@@ -223,8 +225,65 @@ async def test_shorter_history_starts_new_session() -> None:
     await brain.aclose()
 
 
+async def test_permission_callback_decides_open_code_ask() -> None:
+    decisions: list[str] = []
+    seen: list[tuple[str, dict]] = []
+
+    async def on_prompt(session: FakeSession, text: str, on_event: Any = None, **kwargs: Any) -> FakeResponse:
+        executor = kwargs["tool_executor"]
+        decisions.append(
+            await executor.adecide({"action": "shell", "resources": ["echo hi"]})
+        )
+        return FakeResponse([])
+
+    async def confirm(action: str, request: dict) -> bool:
+        seen.append((action, request))
+        return action == "shell"
+
+    fake = FakeOpendcode(["ollama/qwen3.5:4b"], on_prompt=on_prompt)
+    brain = OpencodeBrain(
+        model="qwen3.5:4b",
+        permissions={"shell": "ask"},
+        confirm=confirm,
+        opencode_factory=lambda: fake,
+    )
+
+    [e async for e in brain.chat_stream([Message("user", "hi")])]
+
+    assert decisions == ["once"]
+    assert seen == [("shell", {"action": "shell", "resources": ["echo hi"]})]
+    await brain.aclose()
+
+
+async def test_denied_permission_rejects_action() -> None:
+    decisions: list[str] = []
+
+    async def on_prompt(session: FakeSession, text: str, on_event: Any = None, **kwargs: Any) -> FakeResponse:
+        decisions.append(
+            await kwargs["tool_executor"].adecide(
+                {"action": "shell", "resources": ["del *"]}
+            )
+        )
+        return FakeResponse([])
+
+    fake = FakeOpendcode(["ollama/qwen3.5:4b"], on_prompt=on_prompt)
+    brain = OpencodeBrain(
+        model="qwen3.5:4b",
+        permissions={"shell": "ask"},
+        confirm=None,
+        opencode_factory=lambda: fake,
+    )
+
+    [e async for e in brain.chat_stream([Message("user", "hi")])]
+
+    assert decisions == ["reject"]
+    await brain.aclose()
+
+
 async def test_web_quota_failure_falls_back_to_local() -> None:
-    async def on_prompt(session: FakeSession, text: str, on_event: Any) -> FakeResponse:
+    async def on_prompt(
+        session: FakeSession, text: str, on_event: Any, **kwargs: Any
+    ) -> FakeResponse:
         if session.model.startswith("opencode/"):
             if on_event is not None:
                 await on_event(

@@ -151,7 +151,7 @@ Copying uses the terminal clipboard protocol (OSC52), which works in most termin
 
 ## 🧠 Agent runtime
 
-`DANEEL_BRAIN=legacy` (default) uses the built-in Ollama client. `DANEEL_BRAIN=opencode` (or `--brain opencode`) runs the conversation through [OpenCode](https://opencode.ai) via `opencode-py>=1.3.0`; OpenCode 2.x must be installed or downloaded by the SDK, and Ollama models are addressed as `ollama/<model>`. It starts on the local Ollama model; when a web model is selected, free web providers fail over automatically (`DANEEL_WEB_DAILY_LIMIT` caps daily web requests) and fall back to Ollama last. See `docs/free-model-sources.md`. Server-side `shell`/`edit`/`write` permissions are denied by default until the TUI confirmation dialog is wired up.
+`DANEEL_BRAIN=legacy` (default) uses the built-in Ollama client. `DANEEL_BRAIN=opencode` (or `--brain opencode`) runs the conversation through [OpenCode](https://opencode.ai) via `opencode-py>=1.3.0`; OpenCode 2.x must be installed or downloaded by the SDK, and Ollama models are addressed as `ollama/<model>`. It starts on the local Ollama model; when a web model is selected, free web providers fail over automatically (`DANEEL_WEB_DAILY_LIMIT` caps daily web requests) and fall back to Ollama last. See `docs/free-model-sources.md`. Server-side `shell`/`edit`/`write` actions ask for confirmation in a TUI modal (or a CLI prompt) before running.
 
 ## 💾 Session history
 

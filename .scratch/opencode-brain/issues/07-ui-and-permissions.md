@@ -1,6 +1,10 @@
-Status: ready-for-agent
+Status: ready-for-human
 Type: task
 Blocked by: 03, 05
+
+## Comments
+
+- 2026-12-24 — implementation done: async `ToolExecutor.confirm` bridged to Textual `ConfirmScreen` (Enter/Allow, Escape/n/Deny) and CLI confirmation; `shell`/`edit`/`write` now `"ask"` instead of `"deny"`; tool results shown as toasts; `/tools` lists MCP tools; `/status` shows active model and failover reason. `uv run pytest -q` → 184 passed, including modal allow/deny tests. Awaiting user eye-check.
 
 # 07 — UI, панели и подтверждения
 

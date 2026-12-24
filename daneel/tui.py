@@ -30,7 +30,10 @@ from .core import (
     Message as ChatMessage,
     OllamaError,
     TextChunk,
+    ToolResultEvent,
 )
+from .mcp_tools import build_domain_bridge
+from .opencode_brain import OpencodeBrain
 from .router import ModelRouter
 from .i18n import (
     ReplyLanguage,
@@ -398,7 +401,10 @@ class DaneelApp(App[None]):
         register_themes(self)
         self.theme = self.theme_name
         self._apply_language()
-        install_confirmation(self.conversation, self.confirm_tool_call)
+        if isinstance(self.conversation.client, OpencodeBrain):
+            self.conversation.client.confirm = self.confirm_opencode_permission
+        else:
+            install_confirmation(self.conversation, self.confirm_tool_call)
         self.query_one("#prompt", PromptInput).focus()
 
     def on_unmount(self) -> None:
@@ -420,6 +426,28 @@ class DaneelApp(App[None]):
         allowed = await self.run_worker(ask()).wait()
         if not allowed:
             self._toast(t(self.lang, "tool_denied", name=name), severity="warning")
+        return allowed
+
+    async def confirm_opencode_permission(
+        self, action: str, request: Arguments
+    ) -> bool:
+        """Ask for an OpenCode permission inside a Textual modal."""
+        resources = ", ".join(str(item) for item in (request.get("resources") or []))
+        question = t(
+            self.lang,
+            "permission_question",
+            action=action,
+            resources=resources or render_arguments(request, self.lang),
+        )
+
+        async def ask() -> bool:
+            return await self.push_screen_wait(
+                ConfirmScreen(question, self.lang, "permission_title")
+            )
+
+        allowed = await self.run_worker(ask()).wait()
+        if not allowed:
+            self._toast(t(self.lang, "tool_denied", name=action), severity="warning")
         return allowed
 
     @on(MouseScrollUp, "#log")
@@ -673,7 +701,24 @@ class DaneelApp(App[None]):
         self._toast(t(self.lang, "export_written", id=session_id, path=str(path)))
 
     def _show_tools_menu(self) -> None:
-        """List registered tools and whether they need confirmation."""
+        """List tools available in the active runtime and their permission mode."""
+        if isinstance(self.conversation.client, OpencodeBrain):
+            bridge = build_domain_bridge(self.store, self.workspace)
+            result = bridge.dispatch(
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+            )
+            rows = []
+            for tool in result["result"]["tools"]:
+                mode = t(
+                    self.lang,
+                    "status_confirmed"
+                    if self.conversation.client.permissions.get(tool["name"], "allow")
+                    == "ask"
+                    else "status_immediate",
+                )
+                rows.append((tool["name"], f"{tool.get('description', '')} ({mode})"))
+            self.show_info_menu(rows)
+            return
         rows = []
         for tool in self.conversation.tools.all():
             mode = t(
@@ -690,16 +735,24 @@ class DaneelApp(App[None]):
             "router_auto" if self.model_mode.auto_route else "router_manual",
         )
         think = t(self.lang, "think_on" if self.model_mode.think else "think_off")
+        client = self.conversation.client
         rows = [
-            (t(self.lang, "status_model"), self.conversation.client.model),
+            (t(self.lang, "status_model"), getattr(client, "active_model", "") or client.model),
             (t(self.lang, "status_router"), router),
             (t(self.lang, "status_think"), think),
             (t(self.lang, "status_language"), self.lang.upper()),
             (t(self.lang, "status_reply"), self.reply_language.upper()),
             (t(self.lang, "status_theme"), self.theme_name),
             (t(self.lang, "status_workspace"), str(self.workspace)),
-            (t(self.lang, "status_tools"), str(len(self.conversation.tools.all()))),
         ]
+        if isinstance(client, OpencodeBrain):
+            if client.failover_reason:
+                rows.append((t(self.lang, "status_failover"), client.failover_reason))
+            rows.append((t(self.lang, "status_tools"), "MCP"))
+        else:
+            rows.append(
+                (t(self.lang, "status_tools"), str(len(self.conversation.tools.all())))
+            )
         self.show_info_menu(rows)
 
     async def show_menu(self, name: str) -> None:
@@ -1140,6 +1193,10 @@ class DaneelApp(App[None]):
                     answer.update(assistant_text(received))
                     if self._follow_output:
                         log.scroll_end(animate=False)
+                elif isinstance(event, ToolResultEvent) and event.name:
+                    self._toast(
+                        t(self.lang, "tool_result_notice", name=event.name)
+                    )
         except OllamaError as exc:
             message = t(self.lang, exc.message_key, detail=exc.detail)
             answer.styles.display = "block"

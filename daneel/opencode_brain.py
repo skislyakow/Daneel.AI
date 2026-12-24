@@ -21,14 +21,15 @@ from opencode import (
 
 from . import config
 from .core import Message, OllamaError, TextChunk, ToolResultEvent
+from .tools.base import Confirm
 from .i18n import DEFAULT_REPLY_LANGUAGE, build_system_prompt
 from .model_policy import FAILURE_KINDS, ModelCandidate, ModelPolicy, _as_dict
 
 DEFAULT_PERMISSIONS: dict[str, str] = {
-    "shell": "deny",
-    "bash": "deny",
-    "write": "deny",
-    "edit": "deny",
+    "shell": "ask",
+    "bash": "ask",
+    "write": "ask",
+    "edit": "ask",
     "read": "allow",
     "glob": "allow",
     "grep": "allow",
@@ -139,6 +140,7 @@ class OpencodeBrain:
         offline: bool = False,
         permissions: dict[str, str] | None = None,
         policy: ModelPolicy | None = None,
+        confirm: Confirm | None = None,
         mcp_servers: dict[str, MCPToolBridge] | None = None,
         mcp_command: list[str] | None = None,
         opencode_factory: OpencodeFactory | None = None,
@@ -156,6 +158,7 @@ class OpencodeBrain:
         self.offline = offline
         self.permissions = dict(permissions or DEFAULT_PERMISSIONS)
         self.policy = policy or ModelPolicy(local_model=config.DEFAULT_MODEL)
+        self.confirm = confirm
         self._factory = opencode_factory or _default_factory(
             self.workspace,
             offline,
@@ -262,11 +265,20 @@ class OpencodeBrain:
             elif event_type == "session.step.started":
                 self.last_agent = str(props.get("agent") or "")
 
+        async def sdk_confirm(action: str, request: dict[str, Any]) -> str:
+            """Bridge OpenCode permission requests to Daneel's Confirm callback."""
+            if self.confirm is None:
+                return "reject"
+            allowed = await self.confirm(action, request)
+            return "once" if allowed else "reject"
+
         try:
             response = await session.prompt(
                 prompt,
                 collect=True,
-                tool_executor=ToolExecutor(permissions=self.permissions),
+                tool_executor=ToolExecutor(
+                    permissions=self.permissions, confirm=sdk_confirm
+                ),
                 on_event=on_event,
             )
         except OpencodeError as exc:

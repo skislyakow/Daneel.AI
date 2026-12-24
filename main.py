@@ -193,6 +193,7 @@ def main() -> None:
                 store=store,
                 daily_limit=settings.web_daily_limit,
             ),
+            confirm=cli_confirmation(settings.ui_language),
             mcp_command=mcp_command,
         )
     else:
