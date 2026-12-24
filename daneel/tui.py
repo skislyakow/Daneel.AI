@@ -178,6 +178,10 @@ class ConfirmScreen(ModalScreen[bool]):
         border: round $warning;
         background: $surface;
     }
+    #confirm-hint {
+        height: 1;
+        color: $text-muted;
+    }
     #confirm-actions {
         height: auto;
         align: center middle;
@@ -206,6 +210,10 @@ class ConfirmScreen(ModalScreen[bool]):
                 id="confirm-title",
             )
             yield Static(self.question, id="confirm-question")
+            yield Static(
+                f"[dim]{t(self.language, 'confirm_hint')}[/]",
+                id="confirm-hint",
+            )
             with Horizontal(id="confirm-actions"):
                 yield Button(
                     t(self.language, "confirm_allow"),
@@ -220,7 +228,9 @@ class ConfirmScreen(ModalScreen[bool]):
 
     def on_mount(self) -> None:
         """Localize bindings and focus Allow so that Enter approves."""
+        allow = t(self.language, "confirm_allow")
         deny = t(self.language, "confirm_deny")
+        self._bindings.bind("y", "allow", allow)
         self._bindings.bind("escape", "deny", deny)
         self._bindings.bind("n", "deny", deny)
         self.refresh_bindings()
@@ -235,6 +245,10 @@ class ConfirmScreen(ModalScreen[bool]):
     def deny(self) -> None:
         """Reject the tool call."""
         self.dismiss(False)
+
+    def action_allow(self) -> None:
+        """Approve from the keyboard."""
+        self.allow()
 
     def action_deny(self) -> None:
         """Reject from the keyboard."""
