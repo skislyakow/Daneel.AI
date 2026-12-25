@@ -367,12 +367,6 @@ class DaneelApp(App[None]):
     Screen {
         background: $surface;
     }
-    #topbar {
-        height: 1;
-        padding: 0 3;
-        background: $panel-darken-2;
-        color: $text-muted;
-    }
     #log {
         height: 1fr;
         padding: 1 3;
@@ -382,11 +376,6 @@ class DaneelApp(App[None]):
         width: 100%;
         min-height: 3;
         content-align: left middle;
-    }
-    .welcome {
-        min-height: 0;
-        margin: 0 0 1 0;
-        color: $text-muted;
     }
     .user {
         background: $panel-darken-1;
@@ -545,8 +534,6 @@ class DaneelApp(App[None]):
         self._model_choices: list[MenuEntry] | None = None
         self.current_session_id: int | None = None
         self._busy = False
-        self._welcome: Static | None = None
-        self._topbar: Static | None = None
         self._workspace: Static | None = None
         self._transcript: list[str] = []
         self._last_answer: str | None = None
@@ -574,13 +561,7 @@ class DaneelApp(App[None]):
 
     def compose(self) -> ComposeResult:
         """Build the initial widget tree."""
-        self._topbar = Static("", id="topbar")
-        yield self._topbar
-        with VerticalScroll(id="log"):
-            self._welcome = Static(
-                t(self.lang, "welcome"), classes="message welcome"
-            )
-            yield self._welcome
+        yield VerticalScroll(id="log")
         with Vertical(id="composer"):
             yield PermissionPanel(id="permission-panel")
             yield Static(t(self.lang, "palette_hints"), id="palette-hints")
@@ -728,14 +709,6 @@ class DaneelApp(App[None]):
         """Show the compact header and the workspace/model status line."""
         client = self.conversation.client
         model = getattr(client, "active_model", "") or client.model
-        if self._topbar is not None:
-            session = t(self.lang, "topbar_session")
-            if self.current_session_id is not None:
-                info = self.store.get_session(self.current_session_id)
-                if info is not None:
-                    session = info.title[:28]
-            agent = self.conversation.active_agent.name
-            self._topbar.update(f"Daneel.AI · {model} · {agent} · {session}")
         if self._workspace is not None:
             self._workspace.update(
                 t(
@@ -753,8 +726,6 @@ class DaneelApp(App[None]):
 
     def _apply_language(self) -> None:
         """Update language-dependent widgets and key bindings."""
-        if self._welcome is not None:
-            self._welcome.update(t(self.lang, "welcome"))
         self.query_one("#hints", Static).update(t(self.lang, "footer_hints"))
         self.query_one("#palette-hints", Static).update(t(self.lang, "palette_hints"))
         self._render_status()
@@ -816,9 +787,6 @@ class DaneelApp(App[None]):
         log = self.query_one("#log", VerticalScroll)
         for child in list(log.children):
             await child.remove()
-        self._welcome = Static(t(self.lang, "welcome"), classes="message")
-        await log.mount(self._welcome)
-
         for message in messages:
             if message.role == "user":
                 await log.mount(
@@ -1536,5 +1504,3 @@ class DaneelApp(App[None]):
         log = self.query_one("#log", VerticalScroll)
         for child in list(log.children):
             await child.remove()
-        self._welcome = Static(t(self.lang, "welcome"), classes="message")
-        await log.mount(self._welcome)
