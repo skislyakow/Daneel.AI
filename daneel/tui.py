@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import re
 import time
 from pathlib import Path
@@ -287,8 +286,62 @@ class ConfirmScreen(ModalScreen[bool]):
         self.deny()
 
 
-class PermissionPanel(Vertical):
-    """Full-width permission prompt occupying the composer area, as in OpenCode."""
+class PermissionScreen(ModalScreen[str]):
+    """Bottom-anchored permission dialog, matching OpenCode's inline prompt."""
+
+    CSS = """
+    PermissionScreen {
+        align: left bottom;
+        background: transparent;
+    }
+    #permission-dialog {
+        width: 100%;
+        height: auto;
+        max-height: 8;
+        background: $panel-darken-2;
+        border: none;
+        border-left: wide $primary;
+    }
+    #permission-header {
+        height: 1;
+        padding: 1 3 0 3;
+        color: $text;
+    }
+    #permission-action {
+        height: 1;
+        padding: 0 3;
+        color: $text-muted;
+    }
+    #permission-body {
+        height: auto;
+        max-height: 3;
+        padding: 0 3;
+        color: $text-muted;
+    }
+    #permission-footer {
+        height: 3;
+        background: $panel-darken-1;
+        padding: 0 3;
+        align: left middle;
+    }
+    .permission-hints {
+        width: 1fr;
+        text-align: right;
+        color: $text-muted;
+    }
+    #permission-footer Button {
+        height: 3;
+        margin: 0 1;
+        min-width: 12;
+        border: none;
+        background: $panel;
+        color: $text-muted;
+    }
+    #permission-footer Button:focus {
+        background: $primary;
+        color: $text;
+    }
+    """
 
     OPTIONS = ("#perm-once", "#perm-always", "#perm-reject")
     BINDINGS = [
@@ -300,34 +353,37 @@ class PermissionPanel(Vertical):
         ("a", "always", "Always allow"),
     ]
 
+    def __init__(
+        self, action: str, request: dict[str, Any], language: UILanguage
+    ) -> None:
+        super().__init__()
+        self.action = action
+        self.request = request
+        self.language = language
+
     def compose(self) -> ComposeResult:
         """Build the header, action, body preview and decision footer."""
-        yield Static("", id="permission-header")
-        yield Static("", id="permission-action")
-        yield Static("", id="permission-body")
-        with Horizontal(id="permission-footer"):
-            yield Button("", id="perm-once")
-            yield Button("", id="perm-always")
-            yield Button("", id="perm-reject")
-            yield Static("", classes="permission-hints")
-
-    def show(self, action: str, request: dict[str, Any], language: UILanguage) -> None:
-        """Populate and reveal the permission panel."""
-        self.query_one("#permission-header", Static).update(
-            t(language, "permission_title")
-        )
-        resources = ", ".join(str(item) for item in (request.get("resources") or []))
-        self.query_one("#permission-action", Static).update(
-            t(language, "permission_action", action=action, resources=resources)
-        )
-        body = Text()
-        preview = str(
-            request.get("content")
-            or (request.get("metadata") or {}).get("diff")
-            or ""
-        )
-        if preview:
-            for line in preview.splitlines()[:10]:
+        with Vertical(id="permission-dialog"):
+            yield Static(t(self.language, "permission_title"), id="permission-header")
+            resources = ", ".join(
+                str(item) for item in (self.request.get("resources") or [])
+            )
+            yield Static(
+                t(
+                    self.language,
+                    "permission_action",
+                    action=self.action,
+                    resources=resources,
+                ),
+                id="permission-action",
+            )
+            body = Text()
+            preview = str(
+                self.request.get("content")
+                or (self.request.get("metadata") or {}).get("diff")
+                or ""
+            )
+            for line in preview.splitlines()[:6]:
                 style = (
                     "green"
                     if line.startswith("+")
@@ -336,20 +392,18 @@ class PermissionPanel(Vertical):
                     else "dim"
                 )
                 body.append(line + "\n", style=style)
-        self.query_one("#permission-body", Static).update(body)
-        self.query_one(".permission-hints", Static).update(
-            t(language, "permission_hints")
-        )
-        for selector, key in zip(
-            self.OPTIONS, ("perm_once", "perm_always", "perm_reject")
-        ):
-            self.query_one(selector, Button).label = t(language, key)
-        self.styles.display = "block"
-        self.query_one("#perm-once", Button).focus()
+            yield Static(body, id="permission-body")
+            with Horizontal(id="permission-footer"):
+                yield Button(t(self.language, "perm_once"), id="perm-once")
+                yield Button(t(self.language, "perm_always"), id="perm-always")
+                yield Button(t(self.language, "perm_reject"), id="perm-reject")
+                yield Static(
+                    t(self.language, "permission_hints"), classes="permission-hints"
+                )
 
-    def hide(self) -> None:
-        """Hide the panel after a decision."""
-        self.styles.display = "none"
+    def on_mount(self) -> None:
+        """Focus the first decision option."""
+        self.query_one("#perm-once", Button).focus()
 
     def active_option(self) -> str:
         """Return the decision of the currently focused option."""
@@ -365,43 +419,48 @@ class PermissionPanel(Vertical):
         """Focus an option by its index."""
         self.query_one(self.OPTIONS[index], Button).focus()
 
-    def _decision(self, value: str) -> None:
-        resolve = getattr(self.app, "_resolve_permission", None)
-        if callable(resolve):
-            resolve(value)
-
-    def action_prev_option(self) -> None:
-        """Move focus to the previous decision option."""
-        current = self._focused_index()
-        self.focus_option((current - 1) % len(self.OPTIONS))
-
-    def action_next_option(self) -> None:
-        """Move focus to the next decision option."""
-        current = self._focused_index()
-        self.focus_option((current + 1) % len(self.OPTIONS))
-
-    def action_confirm(self) -> None:
-        """Confirm the focused decision option."""
-        self._decision(self.active_option())
-
-    def action_reject(self) -> None:
-        """Reject the permission request."""
-        self._decision("reject")
-
-    def action_once(self) -> None:
-        """Allow this action once."""
-        self._decision("once")
-
-    def action_always(self) -> None:
-        """Always allow this action."""
-        self._decision("always")
-
     def _focused_index(self) -> int:
         focused = self.app.focused
         for index, selector in enumerate(self.OPTIONS):
             if focused is self.query_one(selector, Button):
                 return index
         return 0
+
+    def action_prev_option(self) -> None:
+        """Move focus to the previous decision option."""
+        self.focus_option((self._focused_index() - 1) % len(self.OPTIONS))
+
+    def action_next_option(self) -> None:
+        """Move focus to the next decision option."""
+        self.focus_option((self._focused_index() + 1) % len(self.OPTIONS))
+
+    def action_confirm(self) -> None:
+        """Confirm the focused decision option."""
+        self.dismiss(self.active_option())
+
+    def action_reject(self) -> None:
+        """Reject the permission request."""
+        self.dismiss("reject")
+
+    def action_once(self) -> None:
+        """Allow this action once."""
+        self.dismiss("once")
+
+    def action_always(self) -> None:
+        """Always allow this action."""
+        self.dismiss("always")
+
+    @on(Button.Pressed, "#perm-once")
+    def _once(self) -> None:
+        self.dismiss("once")
+
+    @on(Button.Pressed, "#perm-always")
+    def _always(self) -> None:
+        self.dismiss("always")
+
+    @on(Button.Pressed, "#perm-reject")
+    def _reject(self) -> None:
+        self.dismiss("reject")
 
 
 class DaneelApp(App[None]):
@@ -496,54 +555,6 @@ class DaneelApp(App[None]):
         margin: 0 3 1 3;
         color: $text-muted;
     }
-    #permission-panel {
-        display: none;
-        width: 100%;
-        height: auto;
-        max-height: 8;
-        background: $panel-darken-2;
-        border: none;
-        border-left: wide $primary;
-    }
-    #permission-header {
-        height: 1;
-        padding: 1 3 0 3;
-        color: $text;
-    }
-    #permission-action {
-        height: 1;
-        padding: 0 3;
-        color: $text-muted;
-    }
-    #permission-body {
-        height: auto;
-        max-height: 4;
-        padding: 0 3;
-        color: $text-muted;
-    }
-    #permission-footer {
-        height: 3;
-        background: $panel-darken-1;
-        padding: 0 3;
-        align: left middle;
-    }
-    .permission-hints {
-        width: 1fr;
-        text-align: right;
-        color: $text-muted;
-    }
-    #permission-footer Button {
-        height: 3;
-        margin: 0 1;
-        min-width: 12;
-        border: none;
-        background: $panel;
-        color: $text-muted;
-    }
-    #permission-footer Button:focus {
-        background: $primary;
-        color: $text;
-    }
     #textual-toastrack {
         dock: top;
         align: right top;
@@ -593,7 +604,6 @@ class DaneelApp(App[None]):
         self._thinking_widget: Static | None = None
         self._thinking_frame = 0
         self._follow_output = True
-        self._permission_future: asyncio.Future[str] | None = None
 
     @property
     def think(self) -> bool:
@@ -609,7 +619,6 @@ class DaneelApp(App[None]):
         """Build the initial widget tree."""
         yield VerticalScroll(id="log")
         with Vertical(id="composer"):
-            yield PermissionPanel(id="permission-panel")
             yield Static(t(self.lang, "palette_hints"), id="palette-hints")
             yield OptionList(id="suggestions")
             yield PromptInput(
@@ -659,86 +668,18 @@ class DaneelApp(App[None]):
     async def confirm_opencode_permission(
         self, action: str, request: Arguments
     ) -> str:
-        """Ask for an OpenCode permission in the full-width composer panel."""
-        future: asyncio.Future[str] = asyncio.get_running_loop().create_future()
-        self._permission_future = future
-        panel = self.query_one("#permission-panel", PermissionPanel)
-        self._set_composer_visible(False)
-        panel.show(action, request, self.lang)
-        try:
-            return await future
-        finally:
-            panel.hide()
-            self._permission_future = None
-            self._set_composer_visible(True)
-            self.query_one("#prompt", PromptInput).focus()
+        """Ask for an OpenCode permission in the bottom-anchored dialog."""
+        async def ask() -> str:
+            return await self.push_screen_wait(
+                PermissionScreen(action, request, self.lang)
+            )
 
-    def _set_composer_visible(self, visible: bool) -> None:
-        """Swap between the normal composer and the inline permission panel."""
-        for selector in ("#prompt", "#hints", "#workspace"):
-            self.query_one(selector).styles.display = "block" if visible else "none"
-        if visible:
-            if self.has_suggestions:
-                self.query_one("#suggestions").styles.display = "block"
-                self.query_one("#palette-hints").styles.display = "block"
-        else:
-            self.query_one("#suggestions").styles.display = "none"
-            self.query_one("#palette-hints").styles.display = "none"
-
-    def _resolve_permission(self, decision: str) -> None:
-        """Complete the pending permission request."""
-        future = self._permission_future
-        if future is None or future.done():
-            return
-        future.set_result(decision)
+        decision = await self.run_worker(ask()).wait()
         if decision == "reject":
             self._toast(
                 t(self.lang, "tool_denied", name="permission"), severity="warning"
             )
-
-    @on(Button.Pressed, "#perm-once")
-    def _permission_once(self) -> None:
-        self._resolve_permission("once")
-
-    @on(Button.Pressed, "#perm-always")
-    def _permission_always(self) -> None:
-        self._resolve_permission("always")
-
-    @on(Button.Pressed, "#perm-reject")
-    def _permission_reject(self) -> None:
-        self._resolve_permission("reject")
-
-    def on_key(self, event: events.Key) -> None:
-        """Handle keyboard navigation of the inline permission panel."""
-        if self._permission_future is None or self._permission_future.done():
-            return
-        panel = self.query_one("#permission-panel", PermissionPanel)
-        options = PermissionPanel.OPTIONS
-        current = next(
-            (
-                index
-                for index, selector in enumerate(options)
-                if panel.query_one(selector, Button).has_focus
-            ),
-            0,
-        )
-        key = event.key
-        if key in ("left", "h"):
-            panel.focus_option((current - 1) % len(options))
-        elif key in ("right", "l", "tab"):
-            panel.focus_option((current + 1) % len(options))
-        elif key == "enter":
-            self._resolve_permission(panel.active_option())
-        elif key in ("escape", "n"):
-            self._resolve_permission("reject")
-        elif key == "y":
-            self._resolve_permission("once")
-        elif key == "a":
-            self._resolve_permission("always")
-        else:
-            return
-        event.stop()
-        event.prevent_default()
+        return decision or "reject"
 
     @on(MouseScrollUp, "#log")
     @on(MouseScrollDown, "#log")

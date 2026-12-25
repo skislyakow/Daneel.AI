@@ -26,7 +26,13 @@ from daneel.opencode_brain import OpencodeBrain
 from daneel.theme import available_themes
 from daneel.tools import FunctionTool, ToolRegistry
 from daneel.tools.filesystem import create_filesystem_tools
-from daneel.tui import DaneelApp, PromptInput, SPINNER_FRAMES, safe_export_name
+from daneel.tui import (
+    DaneelApp,
+    PermissionScreen,
+    PromptInput,
+    SPINNER_FRAMES,
+    safe_export_name,
+)
 
 
 def mock_http() -> httpx.AsyncClient:
@@ -1527,7 +1533,7 @@ async def test_tui_permission_panel_replaces_composer() -> None:
     brain = OpencodeBrain(model="qwen3.5:4b", opencode_factory=lambda: None)
     app = DaneelApp(Conversation(brain))
 
-    async with app.run_test() as pilot:
+    async with app.run_test(size=(80, 24)) as pilot:
         assert brain.confirm == app.confirm_opencode_permission
         assert brain.permissions["shell"] == "ask"
 
@@ -1535,12 +1541,13 @@ async def test_tui_permission_panel_replaces_composer() -> None:
             app.confirm_opencode_permission("shell", {"resources": ["echo hi"]})
         )
         await pilot.pause(0.1)
-        assert app.query_one("#permission-panel").styles.display == "block"
-        assert app.query_one("#prompt").styles.display == "none"
-        assert "echo hi" in str(app.query_one("#permission-action").content)
+        assert isinstance(app.screen, PermissionScreen)
+        dialog = app.screen.query_one("#permission-dialog")
+        assert dialog.region.y + dialog.region.height == 24
+        assert dialog.region.height <= 8
+        assert "echo hi" in str(app.screen.query_one("#permission-action").content)
         await pilot.press("enter")
         assert await once == "once"
-        assert app.query_one("#prompt").styles.display == "block"
 
         always = asyncio.create_task(
             app.confirm_opencode_permission("edit", {"resources": ["hello.txt"]})
