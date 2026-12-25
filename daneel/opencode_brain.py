@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from opencode import (
@@ -21,7 +21,9 @@ from opencode import (
 
 from . import config
 from .core import Message, OllamaError, TextChunk, ToolResultEvent
-from .tools.base import Confirm
+PermissionDecision = Literal["once", "always", "reject"]
+PermissionCallback = Callable[[str, dict[str, Any]], Any]
+PERMISSION_DECISIONS = frozenset({"once", "always", "reject"})
 from .i18n import DEFAULT_REPLY_LANGUAGE, build_system_prompt
 from .model_policy import FAILURE_KINDS, ModelCandidate, ModelPolicy, _as_dict
 
@@ -155,7 +157,7 @@ class OpencodeBrain:
         offline: bool = False,
         permissions: dict[str, str] | None = None,
         policy: ModelPolicy | None = None,
-        confirm: Confirm | None = None,
+        confirm: PermissionCallback | None = None,
         mcp_servers: dict[str, MCPToolBridge] | None = None,
         mcp_command: list[str] | None = None,
         opencode_factory: OpencodeFactory | None = None,
@@ -282,11 +284,13 @@ class OpencodeBrain:
                 self.last_agent = str(props.get("agent") or "")
 
         async def sdk_confirm(action: str, request: dict[str, Any]) -> str:
-            """Bridge OpenCode permission requests to Daneel's Confirm callback."""
+            """Bridge OpenCode permission requests to Daneel's decision callback."""
             if self.confirm is None:
                 return "reject"
-            allowed = await self.confirm(action, request)
-            return "once" if allowed else "reject"
+            decision = await self.confirm(action, request)
+            if isinstance(decision, str):
+                return decision if decision in PERMISSION_DECISIONS else "reject"
+            return "once" if decision else "reject"
 
         try:
             response = await session.prompt(

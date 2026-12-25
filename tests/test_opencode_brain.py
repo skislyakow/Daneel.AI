@@ -283,6 +283,36 @@ async def test_permission_callback_decides_open_code_ask() -> None:
     await brain.aclose()
 
 
+async def test_permission_callback_supports_always_decision() -> None:
+    decisions: list[str] = []
+
+    async def on_prompt(
+        session: FakeSession, text: str, on_event: Any = None, **kwargs: Any
+    ) -> FakeResponse:
+        decisions.append(
+            await kwargs["tool_executor"].adecide(
+                {"action": "edit", "resources": ["hello.txt"]}
+            )
+        )
+        return FakeResponse([])
+
+    async def confirm(action: str, request: dict) -> str:
+        return "always"
+
+    fake = FakeOpendcode(["ollama/qwen3.5:4b"], on_prompt=on_prompt)
+    brain = OpencodeBrain(
+        model="qwen3.5:4b",
+        permissions={"edit": "ask"},
+        confirm=confirm,
+        opencode_factory=lambda: fake,
+    )
+
+    [e async for e in brain.chat_stream([Message("user", "hi")])]
+
+    assert decisions == ["always"]
+    await brain.aclose()
+
+
 async def test_denied_permission_rejects_action() -> None:
     decisions: list[str] = []
 

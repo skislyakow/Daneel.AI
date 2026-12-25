@@ -1523,7 +1523,7 @@ async def test_escape_closes_choice_menu() -> None:
     await http.aclose()
 
 
-async def test_tui_attaches_permission_callback_to_opencode_brain() -> None:
+async def test_tui_permission_panel_replaces_composer() -> None:
     brain = OpencodeBrain(model="qwen3.5:4b", opencode_factory=lambda: None)
     app = DaneelApp(Conversation(brain))
 
@@ -1531,16 +1531,35 @@ async def test_tui_attaches_permission_callback_to_opencode_brain() -> None:
         assert brain.confirm == app.confirm_opencode_permission
         assert brain.permissions["shell"] == "ask"
 
-        allowed = asyncio.create_task(
+        once = asyncio.create_task(
             app.confirm_opencode_permission("shell", {"resources": ["echo hi"]})
         )
         await pilot.pause(0.1)
+        assert app.query_one("#permission-panel").styles.display == "block"
+        assert app.query_one("#prompt").styles.display == "none"
+        assert "echo hi" in str(app.query_one("#permission-action").content)
         await pilot.press("enter")
-        assert await allowed is True
+        assert await once == "once"
+        assert app.query_one("#prompt").styles.display == "block"
+
+        always = asyncio.create_task(
+            app.confirm_opencode_permission("edit", {"resources": ["hello.txt"]})
+        )
+        await pilot.pause(0.1)
+        await pilot.press("right")
+        await pilot.press("enter")
+        assert await always == "always"
 
         denied = asyncio.create_task(
             app.confirm_opencode_permission("shell", {"resources": ["del *"]})
         )
         await pilot.pause(0.1)
         await pilot.press("escape")
-        assert await denied is False
+        assert await denied == "reject"
+
+        clicked = asyncio.create_task(
+            app.confirm_opencode_permission("edit", {"resources": ["a.md"]})
+        )
+        await pilot.pause(0.1)
+        await pilot.click("#perm-once")
+        assert await clicked == "once"

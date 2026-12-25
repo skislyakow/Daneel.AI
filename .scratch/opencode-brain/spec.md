@@ -35,6 +35,7 @@ Status: ready-for-agent
 | 09 | `issues/09-telegram-channel.md` | Telegram как первый канал (бенчмарк OpenClaw) | 07 |
 | 10 | `issues/10-mcp-encoding.md` | Кодировка ответа MCP в Windows TUI | 05 |
 | 11 | `issues/11-opencode-style-ui.md` | Редизайн TUI в стиле OpenCode | — |
+| 12 | `issues/12-opencode-exact-layout.md` | Точная раскладка OpenCode: разрешения вместо композера | 11 |
 
 ## Что удаляем
 

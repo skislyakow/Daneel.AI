@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 import time
 from pathlib import Path
@@ -286,6 +287,77 @@ class ConfirmScreen(ModalScreen[bool]):
         self.deny()
 
 
+class PermissionPanel(Vertical):
+    """Full-width permission prompt occupying the composer area, as in OpenCode."""
+
+    OPTIONS = ("#perm-once", "#perm-always", "#perm-reject")
+
+    def compose(self) -> ComposeResult:
+        """Build the header, action, body preview and decision footer."""
+        yield Static("", id="permission-header")
+        yield Static("", id="permission-action")
+        yield Static("", id="permission-body")
+        with Horizontal(id="permission-footer"):
+            yield Button("", id="perm-once")
+            yield Button("", id="perm-always")
+            yield Button("", id="perm-reject")
+            yield Static("", classes="permission-hints")
+
+    def show(self, action: str, request: dict[str, Any], language: UILanguage) -> None:
+        """Populate and reveal the permission panel."""
+        self.query_one("#permission-header", Static).update(
+            t(language, "permission_title")
+        )
+        resources = ", ".join(str(item) for item in (request.get("resources") or []))
+        self.query_one("#permission-action", Static).update(
+            t(language, "permission_action", action=action, resources=resources)
+        )
+        body = Text()
+        preview = str(
+            request.get("content")
+            or (request.get("metadata") or {}).get("diff")
+            or ""
+        )
+        if preview:
+            for line in preview.splitlines()[:10]:
+                style = (
+                    "green"
+                    if line.startswith("+")
+                    else "red"
+                    if line.startswith("-")
+                    else "dim"
+                )
+                body.append(line + "\n", style=style)
+        self.query_one("#permission-body", Static).update(body)
+        self.query_one(".permission-hints", Static).update(
+            t(language, "permission_hints")
+        )
+        for selector, key in zip(
+            self.OPTIONS, ("perm_once", "perm_always", "perm_reject")
+        ):
+            self.query_one(selector, Button).label = t(language, key)
+        self.styles.display = "block"
+        self.query_one("#perm-once", Button).focus()
+
+    def hide(self) -> None:
+        """Hide the panel after a decision."""
+        self.styles.display = "none"
+
+    def active_option(self) -> str:
+        """Return the decision of the currently focused option."""
+        focused = self.app.focused
+        for selector, decision in zip(
+            self.OPTIONS, ("once", "always", "reject")
+        ):
+            if focused is self.query_one(selector, Button):
+                return decision
+        return "reject"
+
+    def focus_option(self, index: int) -> None:
+        """Focus an option by its index."""
+        self.query_one(self.OPTIONS[index], Button).focus()
+
+
 class DaneelApp(App[None]):
     """Full-screen terminal chat with localized strings and local commands."""
 
@@ -390,6 +462,53 @@ class DaneelApp(App[None]):
         margin: 0 3 1 3;
         color: $text-muted;
     }
+    #permission-panel {
+        display: none;
+        dock: bottom;
+        width: 100%;
+        max-height: 15;
+        background: $panel-darken-2;
+        border: none;
+        border-left: wide $primary;
+    }
+    #permission-header {
+        height: 1;
+        padding: 1 3 0 3;
+        color: $text;
+    }
+    #permission-action {
+        height: 1;
+        padding: 0 3;
+        color: $text-muted;
+    }
+    #permission-body {
+        height: auto;
+        max-height: 9;
+        padding: 0 3;
+        color: $text-muted;
+    }
+    #permission-footer {
+        height: 3;
+        background: $panel-darken-1;
+        padding: 0 3;
+        align: left middle;
+    }
+    .permission-hints {
+        width: 1fr;
+        text-align: right;
+        color: $text-muted;
+    }
+    #permission-footer Button {
+        margin: 0 1;
+        min-width: 10;
+        border: none;
+        background: $panel;
+        color: $text-muted;
+    }
+    #permission-footer Button:focus {
+        background: $primary;
+        color: $text;
+    }
     #textual-toastrack {
         dock: top;
         align: right top;
@@ -441,6 +560,7 @@ class DaneelApp(App[None]):
         self._thinking_widget: Static | None = None
         self._thinking_frame = 0
         self._follow_output = True
+        self._permission_future: asyncio.Future[str] | None = None
 
     @property
     def think(self) -> bool:
@@ -462,6 +582,7 @@ class DaneelApp(App[None]):
             )
             yield self._welcome
         with Vertical(id="composer"):
+            yield PermissionPanel(id="permission-panel")
             yield Static(t(self.lang, "palette_hints"), id="palette-hints")
             yield OptionList(id="suggestions")
             yield PromptInput(
@@ -510,25 +631,87 @@ class DaneelApp(App[None]):
 
     async def confirm_opencode_permission(
         self, action: str, request: Arguments
-    ) -> bool:
-        """Ask for an OpenCode permission inside a Textual modal."""
-        resources = ", ".join(str(item) for item in (request.get("resources") or []))
-        question = t(
-            self.lang,
-            "permission_question",
-            action=action,
-            resources=resources or render_arguments(request, self.lang),
-        )
+    ) -> str:
+        """Ask for an OpenCode permission in the full-width composer panel."""
+        future: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+        self._permission_future = future
+        panel = self.query_one("#permission-panel", PermissionPanel)
+        self._set_composer_visible(False)
+        panel.show(action, request, self.lang)
+        try:
+            return await future
+        finally:
+            panel.hide()
+            self._permission_future = None
+            self._set_composer_visible(True)
+            self.query_one("#prompt", PromptInput).focus()
 
-        async def ask() -> bool:
-            return await self.push_screen_wait(
-                ConfirmScreen(question, self.lang, "permission_title")
+    def _set_composer_visible(self, visible: bool) -> None:
+        """Swap between the normal composer and the inline permission panel."""
+        for selector in ("#prompt", "#hints", "#workspace"):
+            self.query_one(selector).styles.display = "block" if visible else "none"
+        if visible:
+            if self.has_suggestions:
+                self.query_one("#suggestions").styles.display = "block"
+                self.query_one("#palette-hints").styles.display = "block"
+        else:
+            self.query_one("#suggestions").styles.display = "none"
+            self.query_one("#palette-hints").styles.display = "none"
+
+    def _resolve_permission(self, decision: str) -> None:
+        """Complete the pending permission request."""
+        future = self._permission_future
+        if future is None or future.done():
+            return
+        future.set_result(decision)
+        if decision == "reject":
+            self._toast(
+                t(self.lang, "tool_denied", name="permission"), severity="warning"
             )
 
-        allowed = await self.run_worker(ask()).wait()
-        if not allowed:
-            self._toast(t(self.lang, "tool_denied", name=action), severity="warning")
-        return allowed
+    @on(Button.Pressed, "#perm-once")
+    def _permission_once(self) -> None:
+        self._resolve_permission("once")
+
+    @on(Button.Pressed, "#perm-always")
+    def _permission_always(self) -> None:
+        self._resolve_permission("always")
+
+    @on(Button.Pressed, "#perm-reject")
+    def _permission_reject(self) -> None:
+        self._resolve_permission("reject")
+
+    def on_key(self, event: events.Key) -> None:
+        """Handle keyboard navigation of the inline permission panel."""
+        if self._permission_future is None or self._permission_future.done():
+            return
+        panel = self.query_one("#permission-panel", PermissionPanel)
+        options = PermissionPanel.OPTIONS
+        current = next(
+            (
+                index
+                for index, selector in enumerate(options)
+                if panel.query_one(selector, Button).has_focus
+            ),
+            0,
+        )
+        key = event.key
+        if key in ("left", "h"):
+            panel.focus_option((current - 1) % len(options))
+        elif key in ("right", "l", "tab"):
+            panel.focus_option((current + 1) % len(options))
+        elif key == "enter":
+            self._resolve_permission(panel.active_option())
+        elif key in ("escape", "n"):
+            self._resolve_permission("reject")
+        elif key == "y":
+            self._resolve_permission("once")
+        elif key == "a":
+            self._resolve_permission("always")
+        else:
+            return
+        event.stop()
+        event.prevent_default()
 
     @on(MouseScrollUp, "#log")
     @on(MouseScrollDown, "#log")
@@ -551,7 +734,8 @@ class DaneelApp(App[None]):
                 info = self.store.get_session(self.current_session_id)
                 if info is not None:
                     session = info.title[:28]
-            self._topbar.update(f"Daneel.AI · {model} · {session}")
+            agent = self.conversation.active_agent.name
+            self._topbar.update(f"Daneel.AI · {model} · {agent} · {session}")
         if self._workspace is not None:
             self._workspace.update(
                 t(
