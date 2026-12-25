@@ -992,7 +992,8 @@ async def test_workspace_is_always_visible(tmp_path: Path) -> None:
         await pilot.press(*"/lang ru")
         await pilot.press("enter")
         await pilot.pause()
-        assert "Рабочая директория" in str(status.content)
+        assert "(авто)" in str(status.content)
+        assert "Рабочая директория" not in str(status.content)
 
     await http.aclose()
 
@@ -1545,7 +1546,7 @@ async def test_tui_permission_panel_replaces_composer() -> None:
         dialog = app.screen.query_one("#permission-dialog")
         assert dialog.region.y + dialog.region.height == 24
         assert dialog.region.height <= 8
-        assert "echo hi" in str(app.screen.query_one("#permission-action").content)
+        assert "echo hi" in str(app.screen.query_one("#permission-header").content)
         await pilot.press("enter")
         assert await once == "once"
 

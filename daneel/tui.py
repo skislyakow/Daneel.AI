@@ -287,63 +287,11 @@ class ConfirmScreen(ModalScreen[bool]):
 
 
 class PermissionScreen(ModalScreen[str]):
-    """Bottom-anchored permission dialog, matching OpenCode's inline prompt."""
+    """Compact bottom-anchored permission bar, as in OpenCode."""
 
-    CSS = """
-    PermissionScreen {
-        align: left bottom;
-        background: transparent;
-    }
-    #permission-dialog {
-        width: 100%;
-        height: auto;
-        max-height: 8;
-        background: $panel-darken-2;
-        border: none;
-        border-left: wide $primary;
-    }
-    #permission-header {
-        height: 1;
-        padding: 1 3 0 3;
-        color: $text;
-    }
-    #permission-action {
-        height: 1;
-        padding: 0 3;
-        color: $text-muted;
-    }
-    #permission-body {
-        height: auto;
-        max-height: 3;
-        padding: 0 3;
-        color: $text-muted;
-    }
-    #permission-footer {
-        height: 3;
-        background: $panel-darken-1;
-        padding: 0 3;
-        align: left middle;
-    }
-    .permission-hints {
-        width: 1fr;
-        text-align: right;
-        color: $text-muted;
-    }
-    #permission-footer Button {
-        height: 3;
-        margin: 0 1;
-        min-width: 12;
-        border: none;
-        background: $panel;
-        color: $text-muted;
-    }
-    #permission-footer Button:focus {
-        background: $primary;
-        color: $text;
-    }
-    """
-
+    CAN_FOCUS = True
     OPTIONS = ("#perm-once", "#perm-always", "#perm-reject")
+    DECISIONS = ("once", "always", "reject")
     BINDINGS = [
         ("left,h", "prev_option", "Previous option"),
         ("right,l,tab", "next_option", "Next option"),
@@ -352,6 +300,51 @@ class PermissionScreen(ModalScreen[str]):
         ("y", "once", "Allow once"),
         ("a", "always", "Always allow"),
     ]
+    CSS = """
+    PermissionScreen {
+        align: left bottom;
+        background: transparent;
+    }
+    #permission-dialog {
+        width: 100%;
+        height: auto;
+        background: $panel-darken-2;
+        border: none;
+        border-left: wide $primary;
+    }
+    #permission-header {
+        height: 1;
+        padding: 0 3;
+        color: $text;
+    }
+    #permission-preview {
+        height: 1;
+        padding: 0 3;
+        color: $text-muted;
+    }
+    #permission-options {
+        height: 1;
+        background: $panel-darken-1;
+        padding: 0 3;
+    }
+    .permission-option {
+        height: 1;
+        width: auto;
+        padding: 0 1;
+        margin: 0 1;
+        background: $panel;
+        color: $text-muted;
+    }
+    .permission-option.active {
+        background: $primary;
+        color: $text;
+    }
+    .permission-hints {
+        width: 1fr;
+        text-align: right;
+        color: $text-muted;
+    }
+    """
 
     def __init__(
         self, action: str, request: dict[str, Any], language: UILanguage
@@ -360,83 +353,66 @@ class PermissionScreen(ModalScreen[str]):
         self.action = action
         self.request = request
         self.language = language
+        self.selected = 0
 
     def compose(self) -> ComposeResult:
-        """Build the header, action, body preview and decision footer."""
+        """Build the compact header, optional preview and one-row options."""
+        resources = ", ".join(
+            str(item) for item in (self.request.get("resources") or [])
+        )
+        title = t(self.language, "permission_title")
+        action = t(
+            self.language,
+            "permission_action",
+            action=self.action,
+            resources=resources,
+        )
+        preview = str(
+            self.request.get("content")
+            or (self.request.get("metadata") or {}).get("diff")
+            or ""
+        )
         with Vertical(id="permission-dialog"):
-            yield Static(t(self.language, "permission_title"), id="permission-header")
-            resources = ", ".join(
-                str(item) for item in (self.request.get("resources") or [])
-            )
-            yield Static(
-                t(
-                    self.language,
-                    "permission_action",
-                    action=self.action,
-                    resources=resources,
-                ),
-                id="permission-action",
-            )
-            body = Text()
-            preview = str(
-                self.request.get("content")
-                or (self.request.get("metadata") or {}).get("diff")
-                or ""
-            )
-            for line in preview.splitlines()[:6]:
-                style = (
-                    "green"
-                    if line.startswith("+")
-                    else "red"
-                    if line.startswith("-")
-                    else "dim"
+            yield Static(f"{title}  {action}", id="permission-header")
+            if preview:
+                yield Static(
+                    " ".join(preview.split())[:100], id="permission-preview"
                 )
-                body.append(line + "\n", style=style)
-            yield Static(body, id="permission-body")
-            with Horizontal(id="permission-footer"):
-                yield Button(t(self.language, "perm_once"), id="perm-once")
-                yield Button(t(self.language, "perm_always"), id="perm-always")
-                yield Button(t(self.language, "perm_reject"), id="perm-reject")
+            with Horizontal(id="permission-options"):
+                for index, key in enumerate(
+                    ("perm_once", "perm_always", "perm_reject")
+                ):
+                    classes = "permission-option active" if index == 0 else "permission-option"
+                    yield Static(
+                        t(self.language, key),
+                        id=self.OPTIONS[index].lstrip("#"),
+                        classes=classes,
+                    )
                 yield Static(
                     t(self.language, "permission_hints"), classes="permission-hints"
                 )
 
     def on_mount(self) -> None:
-        """Focus the first decision option."""
-        self.query_one("#perm-once", Button).focus()
+        """Take focus away from the composer input."""
+        self.focus()
 
-    def active_option(self) -> str:
-        """Return the decision of the currently focused option."""
-        focused = self.app.focused
-        for selector, decision in zip(
-            self.OPTIONS, ("once", "always", "reject")
-        ):
-            if focused is self.query_one(selector, Button):
-                return decision
-        return "reject"
-
-    def focus_option(self, index: int) -> None:
-        """Focus an option by its index."""
-        self.query_one(self.OPTIONS[index], Button).focus()
-
-    def _focused_index(self) -> int:
-        focused = self.app.focused
-        for index, selector in enumerate(self.OPTIONS):
-            if focused is self.query_one(selector, Button):
-                return index
-        return 0
+    def _highlight(self, index: int) -> None:
+        self.selected = index % len(self.OPTIONS)
+        for option_index, selector in enumerate(self.OPTIONS):
+            widget = self.query_one(selector, Static)
+            widget.set_class(option_index == self.selected, "active")
 
     def action_prev_option(self) -> None:
-        """Move focus to the previous decision option."""
-        self.focus_option((self._focused_index() - 1) % len(self.OPTIONS))
+        """Move the highlight to the previous option."""
+        self._highlight(self.selected - 1)
 
     def action_next_option(self) -> None:
-        """Move focus to the next decision option."""
-        self.focus_option((self._focused_index() + 1) % len(self.OPTIONS))
+        """Move the highlight to the next option."""
+        self._highlight(self.selected + 1)
 
     def action_confirm(self) -> None:
-        """Confirm the focused decision option."""
-        self.dismiss(self.active_option())
+        """Confirm the highlighted option."""
+        self.dismiss(self.DECISIONS[self.selected])
 
     def action_reject(self) -> None:
         """Reject the permission request."""
@@ -450,16 +426,19 @@ class PermissionScreen(ModalScreen[str]):
         """Always allow this action."""
         self.dismiss("always")
 
-    @on(Button.Pressed, "#perm-once")
-    def _once(self) -> None:
+    @on(events.MouseDown, "#perm-once")
+    def _click_once(self) -> None:
+        self._highlight(0)
         self.dismiss("once")
 
-    @on(Button.Pressed, "#perm-always")
-    def _always(self) -> None:
+    @on(events.MouseDown, "#perm-always")
+    def _click_always(self) -> None:
+        self._highlight(1)
         self.dismiss("always")
 
-    @on(Button.Pressed, "#perm-reject")
-    def _reject(self) -> None:
+    @on(events.MouseDown, "#perm-reject")
+    def _click_reject(self) -> None:
+        self._highlight(2)
         self.dismiss("reject")
 
 
