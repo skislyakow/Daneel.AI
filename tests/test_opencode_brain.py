@@ -201,10 +201,10 @@ def test_legacy_home_role_still_forces_heavy_model() -> None:
 
 
 def test_resolve_brain_defaults_to_legacy() -> None:
-    assert DEFAULT_BRAIN == "legacy"
-    assert resolve_brain(None) == "legacy"
-    assert resolve_brain("opencode") == "opencode"
-    assert resolve_brain("unknown") == "legacy"
+    assert DEFAULT_BRAIN == "opencode"
+    assert resolve_brain(None) == "opencode"
+    assert resolve_brain("legacy") == "legacy"
+    assert resolve_brain("unknown") == "opencode"
 
 
 async def test_chat_stream_yields_text_and_tool_results() -> None:

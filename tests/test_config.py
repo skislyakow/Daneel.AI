@@ -187,7 +187,7 @@ def test_brain_and_web_daily_limit_from_env() -> None:
 
     assert settings.brain == "opencode"
     assert settings.web_daily_limit == 25
-    assert Settings.from_env({"DANEEL_BRAIN": "unknown"}).brain == "legacy"
+    assert Settings.from_env({"DANEEL_BRAIN": "unknown"}).brain == "opencode"
 
 def test_dotenv_does_not_override_saved_model() -> None:
     environ = {"DANEEL_MODEL": "qwen3.5:4b", "DANEEL_LANG": "ru"}
