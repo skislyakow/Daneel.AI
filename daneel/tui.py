@@ -291,6 +291,14 @@ class PermissionPanel(Vertical):
     """Full-width permission prompt occupying the composer area, as in OpenCode."""
 
     OPTIONS = ("#perm-once", "#perm-always", "#perm-reject")
+    BINDINGS = [
+        ("left,h", "prev_option", "Previous option"),
+        ("right,l,tab", "next_option", "Next option"),
+        ("enter", "confirm", "Confirm"),
+        ("escape,n", "reject", "Reject"),
+        ("y", "once", "Allow once"),
+        ("a", "always", "Always allow"),
+    ]
 
     def compose(self) -> ComposeResult:
         """Build the header, action, body preview and decision footer."""
@@ -357,6 +365,44 @@ class PermissionPanel(Vertical):
         """Focus an option by its index."""
         self.query_one(self.OPTIONS[index], Button).focus()
 
+    def _decision(self, value: str) -> None:
+        resolve = getattr(self.app, "_resolve_permission", None)
+        if callable(resolve):
+            resolve(value)
+
+    def action_prev_option(self) -> None:
+        """Move focus to the previous decision option."""
+        current = self._focused_index()
+        self.focus_option((current - 1) % len(self.OPTIONS))
+
+    def action_next_option(self) -> None:
+        """Move focus to the next decision option."""
+        current = self._focused_index()
+        self.focus_option((current + 1) % len(self.OPTIONS))
+
+    def action_confirm(self) -> None:
+        """Confirm the focused decision option."""
+        self._decision(self.active_option())
+
+    def action_reject(self) -> None:
+        """Reject the permission request."""
+        self._decision("reject")
+
+    def action_once(self) -> None:
+        """Allow this action once."""
+        self._decision("once")
+
+    def action_always(self) -> None:
+        """Always allow this action."""
+        self._decision("always")
+
+    def _focused_index(self) -> int:
+        focused = self.app.focused
+        for index, selector in enumerate(self.OPTIONS):
+            if focused is self.query_one(selector, Button):
+                return index
+        return 0
+
 
 class DaneelApp(App[None]):
     """Full-screen terminal chat with localized strings and local commands."""
@@ -400,7 +446,6 @@ class DaneelApp(App[None]):
         color: $warning;
     }
     #composer {
-        dock: bottom;
         height: auto;
         background: $surface;
     }
@@ -453,9 +498,9 @@ class DaneelApp(App[None]):
     }
     #permission-panel {
         display: none;
-        dock: bottom;
         width: 100%;
-        max-height: 15;
+        height: auto;
+        max-height: 8;
         background: $panel-darken-2;
         border: none;
         border-left: wide $primary;
@@ -472,7 +517,7 @@ class DaneelApp(App[None]):
     }
     #permission-body {
         height: auto;
-        max-height: 9;
+        max-height: 4;
         padding: 0 3;
         color: $text-muted;
     }
@@ -488,8 +533,9 @@ class DaneelApp(App[None]):
         color: $text-muted;
     }
     #permission-footer Button {
+        height: 3;
         margin: 0 1;
-        min-width: 10;
+        min-width: 12;
         border: none;
         background: $panel;
         color: $text-muted;
