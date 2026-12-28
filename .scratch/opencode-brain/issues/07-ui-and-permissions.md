@@ -1,11 +1,12 @@
-Status: ready-for-human
+Status: wontfix
 Type: task
 Blocked by: 03, 05
 
 ## Comments
 
 - 2026-12-24 — implementation done: async `ToolExecutor.confirm` bridged to Textual `ConfirmScreen` (Enter/Allow, Escape/n/Deny) and CLI confirmation; tool results shown as toasts; `/tools` lists MCP tools; `/status` shows active model and failover reason.
-- 2026-12-24 — first eye-check showed `write`/`edit` happened without a prompt: OpenCode server permission rules must also declare `effect: "ask"`, not only `ToolExecutor`. Added `permissions` to `opencode_settings()`; live self-check verified `permission.asked` (`edit`, `hello_check.txt`) → deny leaves no file, allow creates it. `uv run pytest -q` → 187 passed. Awaiting final user eye-check.
+- 2026-12-24 — first eye-check showed `write`/`edit` happened without a prompt: OpenCode server permission rules must also declare `effect: "ask"`, not only `ToolExecutor`. Added `permissions` to `opencode_settings()`; live self-check verified `permission.asked` (`edit`, `hello_check.txt`) → deny leaves no file, allow creates it. `uv run pytest -q` → 187 passed.
+- 2026-12-28 — диалог подтверждений в живом терминале не принимал клики/клавиши; подтверждения заменены режимами Build/Plan (тикет 13). Запросы `ask` на сервере остались, но решения принимаются без модального диалога. Тикет закрыт как `wontfix` по части UI-подтверждений; остальные пункты (тосты, `/tools`, `/status`, подсказки) работают в `main`.
 
 # 07 — UI, панели и подтверждения
 

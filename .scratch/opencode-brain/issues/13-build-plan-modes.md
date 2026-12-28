@@ -1,4 +1,4 @@
-Status: ready-for-human
+Status: resolved
 Type: task
 
 # 13 — Режимы Build / Plan вместо подтверждений
@@ -28,4 +28,5 @@ Type: task
 ## Comments
 
 - 2026-12-25 — заведено после того, как пользователь предложил заменить подтверждения режимами Build/Plan и показать строку `Build · Hy4.1 flash Free · 7m 31s · 18.9 tok/s`.
-- 2026-12-28 — реализовано: `PermissionScreen` удалён; `Build` разрешает все действия, `Plan` блокирует `shell`/`bash`/`write`/`edit`/`patch` с заметкой в чат и подсказкой `Tab`; режим сохраняется в `settings.json`, переключается `Tab` и `/mode build|plan`, задаётся `DANEEL_MODE`/`--mode`; нижняя строка `#mode-status` показывает `Build · <имя модели из каталога> · <аптайм> · <tok/s> · <агент>`, `#workspace` — только путь. `tok/s` считается по `session.step.ended` (`tokens.output`) с фолбэком на оценку по тексту. `uv run pytest -q` → 193 passed. Awaiting user eye-check.
+- 2026-12-28 — реализовано: `PermissionScreen` удалён; `Build` разрешает все действия, `Plan` блокирует `shell`/`bash`/`write`/`edit`/`patch` с заметкой в чат и подсказкой `Tab`; режим сохраняется в `settings.json`, переключается `Tab` и `/mode build|plan`, задаётся `DANEEL_MODE`/`--mode`; нижняя строка `#mode-status` показывает `Build · <имя модели из каталога> · <аптайм> · <tok/s> · <агент>`, `#workspace` — только путь. `tok/s` считается по `session.step.ended` (`tokens.output`) с фолбэком на оценку по тексту. `uv run pytest -q` → 193 passed.
+- 2026-12-28 — пользователь провёл глаз-чек вживую: «проверил, работает — можно вливать в main». Тикет `resolved`, стек `01..13` влит в `main`.
