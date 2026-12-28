@@ -23,7 +23,7 @@ from textual.widgets._option_list import Option
 
 from .clipboard import read_text
 from .commands import COMMANDS, Command, MenuEntry, command_named, matching_commands
-from .config import ModelMode, PreferencesStore
+from .config import AgentMode, ModelMode, PreferencesStore, resolve_mode
 from .confirmation import install_confirmation, render_arguments
 from .core import (
     Conversation,
@@ -40,6 +40,7 @@ from .i18n import (
     UILanguage,
     build_system_prompt,
     format_duration,
+    format_uptime,
     resolve_router_argument,
     resolve_think_argument,
     t,
@@ -286,162 +287,6 @@ class ConfirmScreen(ModalScreen[bool]):
         self.deny()
 
 
-class PermissionScreen(ModalScreen[str]):
-    """Compact bottom-anchored permission bar, as in OpenCode."""
-
-    CAN_FOCUS = True
-    OPTIONS = ("#perm-once", "#perm-always", "#perm-reject")
-    DECISIONS = ("once", "always", "reject")
-    BINDINGS = [
-        ("left,h", "prev_option", "Previous option"),
-        ("right,l,tab", "next_option", "Next option"),
-        ("enter", "confirm", "Confirm"),
-        ("escape,n", "reject", "Reject"),
-        ("y", "once", "Allow once"),
-        ("a", "always", "Always allow"),
-    ]
-    CSS = """
-    PermissionScreen {
-        align: left bottom;
-        background: transparent;
-    }
-    #permission-dialog {
-        width: 100%;
-        height: auto;
-        background: $panel-darken-2;
-        border: none;
-        border-left: wide $primary;
-    }
-    #permission-header {
-        height: 1;
-        padding: 0 3;
-        color: $text;
-    }
-    #permission-preview {
-        height: 1;
-        padding: 0 3;
-        color: $text-muted;
-    }
-    #permission-options {
-        height: 1;
-        background: $panel-darken-1;
-        padding: 0 3;
-    }
-    .permission-option {
-        height: 1;
-        width: auto;
-        padding: 0 1;
-        margin: 0 1;
-        background: $panel;
-        color: $text-muted;
-    }
-    .permission-option.active {
-        background: $primary;
-        color: $text;
-    }
-    .permission-hints {
-        width: 1fr;
-        text-align: right;
-        color: $text-muted;
-    }
-    """
-
-    def __init__(
-        self, action: str, request: dict[str, Any], language: UILanguage
-    ) -> None:
-        super().__init__()
-        self.action = action
-        self.request = request
-        self.language = language
-        self.selected = 0
-
-    def compose(self) -> ComposeResult:
-        """Build the compact header, optional preview and one-row options."""
-        resources = ", ".join(
-            str(item) for item in (self.request.get("resources") or [])
-        )
-        title = t(self.language, "permission_title")
-        action = t(
-            self.language,
-            "permission_action",
-            action=self.action,
-            resources=resources,
-        )
-        preview = str(
-            self.request.get("content")
-            or (self.request.get("metadata") or {}).get("diff")
-            or ""
-        )
-        with Vertical(id="permission-dialog"):
-            yield Static(f"{title}  {action}", id="permission-header")
-            if preview:
-                yield Static(
-                    " ".join(preview.split())[:100], id="permission-preview"
-                )
-            with Horizontal(id="permission-options"):
-                for index, key in enumerate(
-                    ("perm_once", "perm_always", "perm_reject")
-                ):
-                    classes = "permission-option active" if index == 0 else "permission-option"
-                    yield Static(
-                        t(self.language, key),
-                        id=self.OPTIONS[index].lstrip("#"),
-                        classes=classes,
-                    )
-                yield Static(
-                    t(self.language, "permission_hints"), classes="permission-hints"
-                )
-
-    def on_mount(self) -> None:
-        """Take focus away from the composer input."""
-        self.focus()
-
-    def _highlight(self, index: int) -> None:
-        self.selected = index % len(self.OPTIONS)
-        for option_index, selector in enumerate(self.OPTIONS):
-            widget = self.query_one(selector, Static)
-            widget.set_class(option_index == self.selected, "active")
-
-    def action_prev_option(self) -> None:
-        """Move the highlight to the previous option."""
-        self._highlight(self.selected - 1)
-
-    def action_next_option(self) -> None:
-        """Move the highlight to the next option."""
-        self._highlight(self.selected + 1)
-
-    def action_confirm(self) -> None:
-        """Confirm the highlighted option."""
-        self.dismiss(self.DECISIONS[self.selected])
-
-    def action_reject(self) -> None:
-        """Reject the permission request."""
-        self.dismiss("reject")
-
-    def action_once(self) -> None:
-        """Allow this action once."""
-        self.dismiss("once")
-
-    def action_always(self) -> None:
-        """Always allow this action."""
-        self.dismiss("always")
-
-    @on(events.MouseDown, "#perm-once")
-    def _click_once(self) -> None:
-        self._highlight(0)
-        self.dismiss("once")
-
-    @on(events.MouseDown, "#perm-always")
-    def _click_always(self) -> None:
-        self._highlight(1)
-        self.dismiss("always")
-
-    @on(events.MouseDown, "#perm-reject")
-    def _click_reject(self) -> None:
-        self._highlight(2)
-        self.dismiss("reject")
-
-
 class DaneelApp(App[None]):
     """Full-screen terminal chat with localized strings and local commands."""
 
@@ -529,6 +374,11 @@ class DaneelApp(App[None]):
         margin: 0 3;
         color: $text-muted;
     }
+    #mode-status {
+        height: 1;
+        margin: 0 3 1 3;
+        color: $text-muted;
+    }
     #hints {
         height: 1;
         margin: 0 3 1 3;
@@ -552,6 +402,7 @@ class DaneelApp(App[None]):
         preferences: PreferencesStore | None = None,
         workspace: Path | None = None,
         model_mode: ModelMode | None = None,
+        mode: AgentMode | str | None = None,
     ) -> None:
         super().__init__()
         self.conversation = conversation
@@ -570,7 +421,18 @@ class DaneelApp(App[None]):
         self._model_choices: list[MenuEntry] | None = None
         self.current_session_id: int | None = None
         self._busy = False
+        default_mode = (
+            self.conversation.client.mode
+            if isinstance(self.conversation.client, OpencodeBrain)
+            else "build"
+        )
+        self.mode: AgentMode = resolve_mode(mode if mode is not None else default_mode)
+        self._started_at = time.monotonic()
+        self._output_tokens = 0
+        self._answer_seconds = 0.0
+        self._tok_s: float | None = None
         self._workspace: Static | None = None
+        self._mode_status: Static | None = None
         self._transcript: list[str] = []
         self._last_answer: str | None = None
         self._suggestions: list[Command] = []
@@ -606,6 +468,8 @@ class DaneelApp(App[None]):
             yield Static(t(self.lang, "footer_hints"), id="hints")
             self._workspace = Static("", id="workspace")
             yield self._workspace
+            self._mode_status = Static("", id="mode-status")
+            yield self._mode_status
 
     def get_theme_variable_defaults(self) -> dict[str, str]:
         """Provide a soft edge color for themes without a custom one."""
@@ -618,6 +482,7 @@ class DaneelApp(App[None]):
         self.theme = self.theme_name
         self._apply_language()
         if isinstance(self.conversation.client, OpencodeBrain):
+            self.conversation.client.set_mode(self.mode)
             self.conversation.client.confirm = self.confirm_opencode_permission
         else:
             install_confirmation(self.conversation, self.confirm_tool_call)
@@ -647,18 +512,17 @@ class DaneelApp(App[None]):
     async def confirm_opencode_permission(
         self, action: str, request: Arguments
     ) -> str:
-        """Ask for an OpenCode permission in the bottom-anchored dialog."""
-        async def ask() -> str:
-            return await self.push_screen_wait(
-                PermissionScreen(action, request, self.lang)
-            )
-
-        decision = await self.run_worker(ask()).wait()
-        if decision == "reject":
-            self._toast(
-                t(self.lang, "tool_denied", name="permission"), severity="warning"
-            )
-        return decision or "reject"
+        """Block mutating actions in Plan mode with a chat notice; never prompt."""
+        if self.mode != "plan":
+            return "once"
+        resources = ", ".join(str(item) for item in (request.get("resources") or []))
+        label = f"{action}: {resources}" if resources else action
+        notice = t(self.lang, "plan_blocked", action=label)
+        log = self.query_one("#log", VerticalScroll)
+        await log.mount(Static(f"  {notice}", classes="note"))
+        if self._follow_output:
+            log.scroll_end(animate=False)
+        return "reject"
 
     @on(MouseScrollUp, "#log")
     @on(MouseScrollDown, "#log")
@@ -672,21 +536,26 @@ class DaneelApp(App[None]):
         self.query_one("#log", VerticalScroll).scroll_end(animate=False)
 
     def _render_status(self) -> None:
-        """Show the compact header and the workspace/model status line."""
+        """Show the workspace path and the OpenCode-style mode/metrics line."""
         client = self.conversation.client
-        model = getattr(client, "active_model", "") or client.model
         if self._workspace is not None:
-            self._workspace.update(
-                t(
-                    self.lang,
-                    "workspace",
-                    path=self.workspace,
-                    model=model,
-                    route=t(
-                        self.lang,
-                        "router_auto" if self.model_mode.auto_route else "router_manual",
+            self._workspace.update(str(self.workspace))
+        if self._mode_status is not None:
+            model = (
+                client.display_model
+                if isinstance(client, OpencodeBrain)
+                else getattr(client, "active_model", "") or client.model
+            )
+            tps = f"{self._tok_s:.1f} tok/s" if self._tok_s is not None else "— tok/s"
+            agent = self.conversation.active_agent.name
+            self._mode_status.update(
+                Text.assemble(
+                    (t(self.lang, f"mode_{self.mode}"), "bold"),
+                    (
+                        f" · {model} · {format_uptime(time.monotonic() - self._started_at)}"
+                        f" · {tps} · {agent}",
+                        "dim",
                     ),
-                    agent=self.conversation.active_agent.name,
                 )
             )
 
@@ -705,12 +574,14 @@ class DaneelApp(App[None]):
 
         clear = t(self.lang, "clear_binding")
         toggle = t(self.lang, "toggle_binding")
+        mode_binding = t(self.lang, "toggle_mode_binding")
         quit_text = t(self.lang, "quit_binding")
         # Cyrillic aliases match the same physical keys under the Russian layout.
         self._bindings.bind("ctrl+l", "clear", clear)
         self._bindings.bind("ctrl+\u0434", "clear", clear)
         self._bindings.bind("ctrl+t", "toggle_language", toggle)
         self._bindings.bind("ctrl+\u0435", "toggle_language", toggle)
+        self._bindings.bind("tab", "toggle_mode", mode_binding, priority=True)
         self._bindings.bind("ctrl+c", "quit", quit_text, priority=True)
         self._bindings.bind("ctrl+\u0441", "quit", quit_text, priority=True)
         self.refresh_bindings()
@@ -949,6 +820,7 @@ class DaneelApp(App[None]):
         rows = [
             (t(self.lang, "status_model"), getattr(client, "active_model", "") or client.model),
             (t(self.lang, "status_router"), router),
+            (t(self.lang, "status_mode"), t(self.lang, f"mode_{self.mode}")),
             (t(self.lang, "status_think"), think),
             (t(self.lang, "status_language"), self.lang.upper()),
             (t(self.lang, "status_reply"), self.reply_language.upper()),
@@ -1298,6 +1170,11 @@ class DaneelApp(App[None]):
                 self._toast(
                     t(self.lang, "router_changed", mode=t(self.lang, mode_key))
                 )
+        elif name == "mode":
+            if argument in {"build", "action", "действие", "plan", "план"}:
+                self._set_mode(argument)
+            else:
+                self._toast(t(self.lang, "usage_mode"), severity="warning")
         elif name == "tools":
             self._show_tools_menu()
         elif name == "status":
@@ -1398,12 +1275,22 @@ class DaneelApp(App[None]):
         self._start_thinking(status)
         log.scroll_end(animate=False)
 
+        client = self.conversation.client
+        if isinstance(client, OpencodeBrain):
+            client.last_output_tokens = 0
+            client.last_answer_seconds = 0.0
         received = ""
+        first_chunk_at: float | None = None
         try:
             async for event in self.conversation.stream_events(text):
                 if isinstance(event, TextChunk):
+                    if first_chunk_at is None:
+                        first_chunk_at = time.monotonic()
                     received += event.text
                     answer.update(assistant_text(received))
+                    span = max(time.monotonic() - first_chunk_at, 0.05)
+                    self._tok_s = max(1, round(len(received) / 4)) / span
+                    self._render_status()
                     if self._follow_output:
                         log.scroll_end(animate=False)
                 elif isinstance(event, ToolResultEvent) and event.name:
@@ -1435,6 +1322,15 @@ class DaneelApp(App[None]):
         finally:
             self._busy = False
             prompt.disabled = False
+            if isinstance(client, OpencodeBrain) and client.last_answer_seconds > 0:
+                self._output_tokens += client.last_output_tokens
+                self._answer_seconds += client.last_answer_seconds
+            elif first_chunk_at is not None:
+                self._output_tokens += max(1, round(len(received) / 4))
+                self._answer_seconds += max(time.monotonic() - first_chunk_at, 0.05)
+            if self._answer_seconds > 0:
+                self._tok_s = self._output_tokens / self._answer_seconds
+            self._render_status()
             elapsed = self._stop_thinking()
             status.update(
                 t(
@@ -1449,6 +1345,24 @@ class DaneelApp(App[None]):
             else:
                 self._toast(t(self.lang, "latest_ready"))
             prompt.focus()
+
+    def _set_mode(self, mode: AgentMode | str) -> None:
+        """Apply Build/Plan permissions, remember the choice and refresh status."""
+        self.mode = resolve_mode(mode)
+        client = self.conversation.client
+        if isinstance(client, OpencodeBrain):
+            client.set_mode(self.mode)
+        self._remember(mode=self.mode)
+        self._render_status()
+        hint = "mode_build_hint" if self.mode == "build" else "mode_plan_hint"
+        self._toast(t(self.lang, "mode_changed", mode=t(self.lang, hint)))
+
+    async def action_toggle_mode(self) -> None:
+        """Toggle Build / Plan mode with Tab, as in OpenCode."""
+        if self.has_suggestions or self.screen is not self.screen_stack[0]:
+            self.screen.focus_next()
+            return
+        self._set_mode("plan" if self.mode == "build" else "build")
 
     async def action_toggle_language(self) -> None:
         """Switch between English and Russian without restarting."""

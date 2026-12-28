@@ -26,7 +26,7 @@ REPLY_INSTRUCTIONS: Final[dict[ReplyLanguage, str]] = {
 
 STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
     "en": {
-        "footer_hints": "/ commands · enter send · shift+enter newline · ctrl+t language",
+        "footer_hints": "/ commands · tab mode · enter send · shift+enter newline · ctrl+t language",
         "palette_hints": "↑↓ move · enter select · esc close",
         "welcome": (
             "🤖 [bold cyan]Daneel.AI[/] — local agent, running offline.\n"
@@ -37,7 +37,7 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "thinking": "Thinking",
         "thinking_elapsed": "{spinner} Thinking · {model} · {duration}",
         "thinking_summary": "● Thought · {model} · {duration}",
-        "workspace": "{path} · {model} ({route}) · {agent}",
+        "workspace": "{path}",
         "latest_ready": "Response ready — /latest",
         "help_latest": "scroll to the latest message",
         "help_tools": "show enabled tools",
@@ -47,6 +47,7 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "status_language": "interface",
         "status_reply": "replies",
         "status_router": "router",
+        "status_mode": "mode",
         "status_think": "reasoning",
         "status_workspace": "workspace",
         "status_tools": "tools",
@@ -64,6 +65,8 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         ),
         "clear_binding": "Clear",
         "toggle_binding": "Language",
+        "toggle_mode_binding": "Mode",
+        "usage_mode": "Usage: /mode build|plan",
         "quit_binding": "Quit",
         "cli_started": "🤖 Daneel.AI is running.",
         "cli_exit_hint": "(Type 'exit' or 'quit' to leave)",
@@ -78,14 +81,15 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "copied": "Copied to clipboard.",
         "nothing_selected": "Nothing selected.",
         "confirm_title": "Tool call",
-        "permission_title": "△ Permission required",
-        "permission_action": "{action}: {resources}",
-        "permission_hints": "⇆ select · enter confirm · esc reject",
-        "perm_once": "allow once",
-        "perm_always": "always allow",
-        "perm_reject": "reject",
+        "mode_status": "{mode} · {model} · {duration} · {tps}",
+        "mode_build": "Build",
+        "mode_plan": "Plan",
+        "mode_changed": "Mode: {mode}",
+        "mode_build_hint": "Build — all actions allowed",
+        "mode_plan_hint": "Plan — read only",
+        "plan_blocked": "Plan mode: {action} is blocked. Press Tab to switch to Build mode.",
         "confirm_hint": "Enter / y — Allow · Esc / n — Deny",
-        "permission_question": "{action}: {resources}",
+        "help_mode": "switch Build / Plan mode",
         "tool_result_notice": "Tool: {name}",
         "status_failover": "failover",
         "confirm_tool_question": "Allow {name} with {arguments}?",
@@ -147,7 +151,7 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "copy_last": "last answer only",
     },
     "ru": {
-        "footer_hints": "/ команды · enter отправить · shift+enter новая строка · ctrl+t язык",
+        "footer_hints": "/ команды · tab режим · enter отправить · shift+enter новая строка · ctrl+t язык",
         "palette_hints": "↑↓ выбор · enter применить · esc закрыть",
         "welcome": (
             "🤖 [bold cyan]Daneel.AI[/] — локальный агент, работает офлайн.\n"
@@ -158,7 +162,7 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "thinking": "Думаю",
         "thinking_elapsed": "{spinner} Думаю · {model} · {duration}",
         "thinking_summary": "● Думал · {model} · {duration}",
-        "workspace": "{path} · {model} ({route}) · {agent}",
+        "workspace": "{path}",
         "latest_ready": "Ответ готов — /latest",
         "help_latest": "перейти к последнему сообщению",
         "help_tools": "показать доступные инструменты",
@@ -168,6 +172,7 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "status_language": "интерфейс",
         "status_reply": "ответы",
         "status_router": "роутер",
+        "status_mode": "режим",
         "status_think": "рассуждения",
         "status_workspace": "рабочая папка",
         "status_tools": "инструменты",
@@ -186,6 +191,8 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         ),
         "clear_binding": "Очистить",
         "toggle_binding": "Язык",
+        "toggle_mode_binding": "Режим",
+        "usage_mode": "Использование: /mode build|plan",
         "quit_binding": "Выход",
         "cli_started": "🤖 Daneel.AI запущен.",
         "cli_exit_hint": "(Для выхода введите 'exit', 'quit' или 'выход')",
@@ -202,14 +209,15 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "copied": "Скопировано в буфер обмена.",
         "nothing_selected": "Ничего не выделено.",
         "confirm_title": "Вызов инструмента",
-        "permission_title": "△ Требуется разрешение",
-        "permission_action": "{action}: {resources}",
-        "permission_hints": "⇆ выбор · enter подтвердить · esc отказать",
-        "perm_once": "разрешить раз",
-        "perm_always": "разрешить всегда",
-        "perm_reject": "отказать",
+        "mode_status": "{mode} · {model} · {duration} · {tps}",
+        "mode_build": "Build",
+        "mode_plan": "Plan",
+        "mode_changed": "Режим: {mode}",
+        "mode_build_hint": "Build — все действия разрешены",
+        "mode_plan_hint": "Plan — только чтение",
+        "plan_blocked": "Режим Plan: {action} заблокировано. Нажмите Tab, чтобы перейти в Build.",
         "confirm_hint": "Enter / y — Разрешить · Esc / n — Отказать",
-        "permission_question": "{action}: {resources}",
+        "help_mode": "переключить режим Build / Plan",
         "tool_result_notice": "Инструмент: {name}",
         "status_failover": "переключение",
         "confirm_tool_question": "Разрешить {name} с аргументами {arguments}?",
@@ -315,6 +323,15 @@ def format_duration(ms: int) -> str:
     total_seconds = max(0, ms // 1000)
     minutes, seconds = divmod(total_seconds, 60)
     return f"{minutes}:{seconds:02d}" if minutes else f"{seconds}s"
+
+
+def format_uptime(seconds: float) -> str:
+    """Format session uptime like OpenCode: 7m 31s or 12s."""
+    total = max(0, int(seconds))
+    minutes, remainder = divmod(total, 60)
+    if minutes:
+        return f"{minutes}m {remainder}s"
+    return f"{remainder}s"
 
 
 def build_system_prompt(reply_language: ReplyLanguage) -> str:

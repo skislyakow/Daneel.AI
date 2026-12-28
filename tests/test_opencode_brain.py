@@ -368,3 +368,79 @@ async def test_web_quota_failure_falls_back_to_local() -> None:
     assert "rate_limit" in brain.failover_reason
     assert fake.sessions[0].switches == ["ollama/qwen3.5:4b"]
     await brain.aclose()
+
+
+async def test_build_and_plan_mode_permissions() -> None:
+    fake = FakeOpendcode(["ollama/qwen3.5:4b"], _events())
+    brain = OpencodeBrain(model="qwen3.5:4b", opencode_factory=lambda: fake)
+
+    assert brain.mode == "build"
+    assert brain.permissions["shell"] == "allow"
+    assert brain.permissions["edit"] == "allow"
+    assert brain.permissions["write"] == "allow"
+
+    assert brain.set_mode("plan") == "plan"
+    assert brain.permissions["shell"] == "ask"
+    assert brain.permissions["edit"] == "ask"
+    assert brain.permissions["write"] == "ask"
+    assert brain.permissions["read"] == "allow"
+
+    assert brain.set_mode("build") == "build"
+    assert brain.permissions["edit"] == "allow"
+
+    custom = FakeOpendcode(["ollama/qwen3.5:4b"], _events())
+    pinned = OpencodeBrain(
+        model="qwen3.5:4b",
+        permissions={"shell": "ask"},
+        opencode_factory=lambda: custom,
+    )
+    assert pinned.set_mode("build") == "build"
+    assert pinned.permissions["shell"] == "ask"
+    await brain.aclose()
+    await pinned.aclose()
+
+
+async def test_plan_mode_instructs_model_and_tracks_output_tokens() -> None:
+    async def on_prompt(
+        session: FakeSession, text: str, on_event: Any, **kwargs: Any
+    ) -> FakeResponse:
+        if on_event is not None:
+            await on_event(FakeEvent("session.text.delta", {"delta": "Plan only"}))
+            await on_event(
+                FakeEvent("session.step.ended", {"tokens": {"output": 42}})
+            )
+        return FakeResponse([])
+
+    fake = FakeOpendcode(["opencode/hy4-flash-free"], on_prompt=on_prompt)
+
+    async def model_list() -> list[dict[str, Any]]:
+        catalog = _catalog_entry("opencode/hy4-flash-free")
+        catalog["name"] = "Hy4.1 flash Free"
+        return [catalog]
+
+    fake.client.model_list = model_list  # type: ignore[method-assign]
+    brain = OpencodeBrain(
+        model="opencode/hy4-flash-free", mode="plan", opencode_factory=lambda: fake
+    )
+
+    events = [e async for e in brain.chat_stream([Message("user", "создай файл")])]
+
+    assert [e.text for e in events if isinstance(e, TextChunk)] == ["Plan only"]
+    assert "Mode: Plan" in fake.sessions[0].prompts[0]
+    assert "Tab" in fake.sessions[0].prompts[0]
+    brain.set_mode("build")
+    [
+        e
+        async for e in brain.chat_stream(
+            [
+                Message("user", "создай файл"),
+                Message("assistant", "Plan only"),
+                Message("user", "создай файл"),
+            ]
+        )
+    ]
+    assert "Mode: Build" in fake.sessions[0].prompts[1]
+    assert brain.display_model == "Hy4.1 flash Free"
+    assert brain.last_output_tokens == 42
+    assert brain.last_answer_seconds > 0
+    await brain.aclose()

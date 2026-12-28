@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, cast
 from daneel.agents import DaneelRouter
 from daneel.agents.corp import create_corp_tools
 from daneel.agents.home import create_home_tools
-from daneel.cli import cli_confirmation
+from daneel.cli import cli_confirmation, cli_plan_notice
 from daneel.confirmation import install_confirmation
 from daneel.config import (
     PreferencesStore,
@@ -124,6 +124,12 @@ def main() -> None:
         default=None,
         help="agent runtime (overrides DANEEL_BRAIN)",
     )
+    parser.add_argument(
+        "--mode",
+        choices=("build", "plan"),
+        default=None,
+        help="agent mode: unrestricted Build or read-only Plan (overrides DANEEL_MODE)",
+    )
     args = parser.parse_args()
 
     explicit_env = set(os.environ)
@@ -150,6 +156,8 @@ def main() -> None:
         for key in ("DANEEL_MODEL", "DANEEL_THINK", "DANEEL_ROUTER")
     ):
         remember.update(settings.model_mode.to_dict())
+    if "DANEEL_MODE" in explicit_env:
+        remember["mode"] = settings.mode
     if args.lang:
         settings = settings.with_overrides(ui_language=resolve_ui_language(args.lang))
         remember["ui_language"] = settings.ui_language
@@ -169,6 +177,9 @@ def main() -> None:
         settings = settings.with_overrides(auto_route=args.router == "auto")
     if args.brain:
         settings = settings.with_overrides(brain=resolve_brain(args.brain))
+    if args.mode:
+        settings = settings.with_overrides(mode=args.mode)
+        remember["mode"] = settings.mode
     if any((args.model, args.think, args.router)):
         remember.update(settings.model_mode.to_dict())
     if remember:
@@ -198,12 +209,13 @@ def main() -> None:
             model=settings.model,
             workspace=settings.workspace,
             ollama_base_url=settings.base_url,
+            mode=settings.mode,
             policy=ModelPolicy(
                 local_model=settings.model,
                 store=store,
                 daily_limit=settings.web_daily_limit,
             ),
-            confirm=cli_confirmation(settings.ui_language),
+            confirm=cli_plan_notice(settings.ui_language),
             mcp_command=mcp_command,
         )
     else:
@@ -236,6 +248,7 @@ def main() -> None:
             preferences=preferences,
             workspace=settings.workspace,
             model_mode=settings.model_mode,
+            mode=settings.mode,
         ).run()
 
 

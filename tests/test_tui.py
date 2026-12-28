@@ -28,7 +28,6 @@ from daneel.tools import FunctionTool, ToolRegistry
 from daneel.tools.filesystem import create_filesystem_tools
 from daneel.tui import (
     DaneelApp,
-    PermissionScreen,
     PromptInput,
     SPINNER_FRAMES,
     safe_export_name,
@@ -363,7 +362,11 @@ async def test_tui_confirmation_tab_then_enter_denies() -> None:
 
     async with app.run_test() as pilot:
         send_task = asyncio.create_task(app.send("привет"))
-        await asyncio.sleep(0.2)
+        for _ in range(20):
+            await pilot.pause(0.05)
+            if len(app.screen_stack) > 1 and app.focused is not None:
+                break
+        await pilot.pause(0.05)
 
         await pilot.press("tab")
         await pilot.press("enter")
@@ -962,7 +965,7 @@ async def test_active_agent_is_visible_in_status() -> None:
         await pilot.pause(0.2)
 
         assert app.conversation.active_agent.name == "home"
-        assert "home" in str(app.query_one("#workspace", Static).content)
+        assert "home" in str(app.query_one("#mode-status", Static).content)
 
     await http.aclose()
 
@@ -977,7 +980,7 @@ async def test_corp_agent_is_visible_in_status() -> None:
         await pilot.pause(0.2)
 
         assert app.conversation.active_agent.name == "corp"
-        assert "corp" in str(app.query_one("#workspace", Static).content)
+        assert "corp" in str(app.query_one("#mode-status", Static).content)
 
     await http.aclose()
 
@@ -992,8 +995,9 @@ async def test_workspace_is_always_visible(tmp_path: Path) -> None:
         await pilot.press(*"/lang ru")
         await pilot.press("enter")
         await pilot.pause()
-        assert "(авто)" in str(status.content)
+        assert str(status.content) == str(tmp_path)
         assert "Рабочая директория" not in str(status.content)
+        assert str(app.query_one("#mode-status").content).startswith("Build · ")
 
     await http.aclose()
 
@@ -1042,7 +1046,7 @@ async def test_model_palette_applies_choice(monkeypatch: pytest.MonkeyPatch) -> 
 
         assert app.conversation.client.model == "qwen2.5:1.5b"
         assert app.auto_route is False
-        assert "qwen2.5:1.5b" in str(app.query_one("#workspace", Static).content)
+        assert "qwen2.5:1.5b" in str(app.query_one("#mode-status", Static).content)
         assert "Model: qwen2.5:1.5b" in notified
 
     await http.aclose()
@@ -1530,44 +1534,85 @@ async def test_escape_closes_choice_menu() -> None:
     await http.aclose()
 
 
-async def test_tui_permission_panel_replaces_composer() -> None:
+async def test_tui_build_and_plan_modes_without_prompts() -> None:
     brain = OpencodeBrain(model="qwen3.5:4b", opencode_factory=lambda: None)
     app = DaneelApp(Conversation(brain))
 
     async with app.run_test(size=(80, 24)) as pilot:
         assert brain.confirm == app.confirm_opencode_permission
+        assert app.mode == "build"
+        assert brain.permissions["shell"] == "allow"
+        assert brain.permissions["edit"] == "allow"
+        assert await app.confirm_opencode_permission(
+            "write", {"resources": ["hello.txt"]}
+        ) == "once"
+        assert len(app.query_one("#log").children) == 0
+        assert str(app.query_one("#mode-status").content).startswith("Build · ")
+
+        await pilot.press("tab")
+        await pilot.pause()
+        assert app.mode == "plan"
         assert brain.permissions["shell"] == "ask"
+        assert brain.permissions["edit"] == "ask"
+        assert str(app.query_one("#mode-status").content).startswith("Plan · ")
 
-        once = asyncio.create_task(
-            app.confirm_opencode_permission("shell", {"resources": ["echo hi"]})
+        decision = await app.confirm_opencode_permission(
+            "edit", {"resources": ["hello.txt"]}
         )
-        await pilot.pause(0.1)
-        assert isinstance(app.screen, PermissionScreen)
-        dialog = app.screen.query_one("#permission-dialog")
-        assert dialog.region.y + dialog.region.height == 24
-        assert dialog.region.height <= 8
-        assert "echo hi" in str(app.screen.query_one("#permission-header").content)
+        await pilot.pause()
+        assert decision == "reject"
+        notes = [str(child.content) for child in app.query_one("#log").children]
+        assert any("Tab" in note and "edit: hello.txt" in note for note in notes)
+
+        await pilot.press(*"/mode build")
         await pilot.press("enter")
-        assert await once == "once"
+        await pilot.pause()
+        assert app.mode == "build"
+        assert brain.permissions["edit"] == "allow"
 
-        always = asyncio.create_task(
-            app.confirm_opencode_permission("edit", {"resources": ["hello.txt"]})
-        )
-        await pilot.pause(0.1)
-        await pilot.press("right")
+        await pilot.press(*"/mode plan")
         await pilot.press("enter")
-        assert await always == "always"
+        await pilot.pause()
+        assert app.mode == "plan"
 
-        denied = asyncio.create_task(
-            app.confirm_opencode_permission("shell", {"resources": ["del *"]})
-        )
-        await pilot.pause(0.1)
-        await pilot.press("escape")
-        assert await denied == "reject"
+        await pilot.press(*"/mode invalid")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.mode == "plan"
 
-        clicked = asyncio.create_task(
-            app.confirm_opencode_permission("edit", {"resources": ["a.md"]})
+
+async def test_tui_status_line_shows_mode_model_uptime_and_tps() -> None:
+    http = mock_http()
+    app = DaneelApp(
+        Conversation(OllamaClient(client=http)),
+        model_mode=ModelMode(auto_route=False),
+    )
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"привет")
+        await pilot.press("enter")
+        await pilot.pause(0.2)
+
+        status = str(app.query_one("#mode-status", Static).content)
+        assert status.startswith("Build · qwen3.5:4b · ")
+        assert "tok/s" in status
+        assert "Рабочая директория" not in status
+        assert "Модель" not in status
+        assert "Агент" not in status
+
+    await http.aclose()
+
+
+async def test_tui_plan_notice_is_localized() -> None:
+    brain = OpencodeBrain(model="qwen3.5:4b", opencode_factory=lambda: None)
+    app = DaneelApp(Conversation(brain), ui_language="ru", mode="plan")
+
+    async with app.run_test() as pilot:
+        assert str(app.query_one("#mode-status").content).startswith("Plan · ")
+        decision = await app.confirm_opencode_permission(
+            "write", {"resources": ["note.txt"]}
         )
-        await pilot.pause(0.1)
-        await pilot.click("#perm-once")
-        assert await clicked == "once"
+        await pilot.pause()
+        assert decision == "reject"
+        notes = [str(child.content) for child in app.query_one("#log").children]
+        assert any("Нажмите Tab" in note and "write: note.txt" in note for note in notes)

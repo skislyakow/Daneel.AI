@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator, Callable, Sequence
 from pathlib import Path
 from typing import Any, Literal
@@ -24,17 +25,42 @@ from .core import Message, OllamaError, TextChunk, ToolResultEvent
 PermissionDecision = Literal["once", "always", "reject"]
 PermissionCallback = Callable[[str, dict[str, Any]], Any]
 PERMISSION_DECISIONS = frozenset({"once", "always", "reject"})
+from .config import AgentMode, resolve_mode
 from .i18n import DEFAULT_REPLY_LANGUAGE, build_system_prompt
 from .model_policy import FAILURE_KINDS, ModelCandidate, ModelPolicy, _as_dict
 
-DEFAULT_PERMISSIONS: dict[str, str] = {
+# Build allows every action; Plan asks for mutating actions so the UI can
+# reject them immediately with a chat notice instead of a blocking prompt.
+BUILD_PERMISSIONS: dict[str, str] = {
+    "shell": "allow",
+    "bash": "allow",
+    "write": "allow",
+    "edit": "allow",
+    "patch": "allow",
+    "read": "allow",
+    "glob": "allow",
+    "grep": "allow",
+}
+PLAN_PERMISSIONS: dict[str, str] = {
+    **BUILD_PERMISSIONS,
     "shell": "ask",
     "bash": "ask",
     "write": "ask",
     "edit": "ask",
-    "read": "allow",
-    "glob": "allow",
-    "grep": "allow",
+    "patch": "ask",
+}
+PERMISSIONS_BY_MODE: dict[AgentMode, dict[str, str]] = {
+    "build": BUILD_PERMISSIONS,
+    "plan": PLAN_PERMISSIONS,
+}
+DEFAULT_PERMISSIONS: dict[str, str] = PLAN_PERMISSIONS
+MODE_INSTRUCTIONS: dict[AgentMode, str] = {
+    "build": "[Mode: Build — all actions are allowed.]",
+    "plan": (
+        "[Mode: Plan — read-only. Do not create, edit or delete files and do not "
+        "run shell commands. Present a plan and tell the user to press Tab to "
+        "switch to Build mode before applying changes.]"
+    ),
 }
 DISCOVERY_TIMEOUT = 30.0
 DISCOVERY_INTERVAL = 0.5
@@ -158,6 +184,7 @@ class OpencodeBrain:
         permissions: dict[str, str] | None = None,
         policy: ModelPolicy | None = None,
         confirm: PermissionCallback | None = None,
+        mode: AgentMode | str = config.DEFAULT_MODE,
         mcp_servers: dict[str, MCPToolBridge] | None = None,
         mcp_command: list[str] | None = None,
         opencode_factory: OpencodeFactory | None = None,
@@ -174,7 +201,9 @@ class OpencodeBrain:
         self.keep_alive = config.DEFAULT_KEEP_ALIVE
         self.workspace = workspace or Path.cwd()
         self.offline = offline
-        self.permissions = dict(permissions or DEFAULT_PERMISSIONS)
+        self.mode: AgentMode = resolve_mode(mode)
+        self._custom_permissions = permissions
+        self.permissions = dict(permissions or PERMISSIONS_BY_MODE[self.mode])
         self.policy = policy or ModelPolicy(local_model=config.DEFAULT_MODEL)
         self.confirm = confirm
         self._factory = opencode_factory or _default_factory(
@@ -191,6 +220,35 @@ class OpencodeBrain:
         self.failover_reason: str = ""
         self.last_failure: ExecutionFailure | None = None
         self.last_agent: str = ""
+        self.last_output_tokens: int = 0
+        self.last_answer_seconds: float = 0.0
+        self._model_names: dict[str, str] = {}
+        self._plan_prompt_sent = False
+
+    def set_mode(self, mode: AgentMode | str) -> AgentMode:
+        """Switch between Build and Plan permissions."""
+        self.mode = resolve_mode(mode)
+        if self._custom_permissions is None:
+            self.permissions = dict(PERMISSIONS_BY_MODE[self.mode])
+        return self.mode
+
+    @property
+    def display_model(self) -> str:
+        """Return the human-readable name of the active model."""
+        model_id = self.active_model or self._opencode_model()
+        name = self._model_names.get(model_id)
+        if name:
+            return name
+        return model_id.rsplit("/", 1)[-1]
+
+    def _cache_model_names(self, models: Sequence[Any]) -> None:
+        for item in models:
+            data = _as_dict(item)
+            provider = data.get("providerID") or ""
+            model = data.get("modelID") or data.get("id") or ""
+            name = data.get("name")
+            if provider and model and isinstance(name, str) and name.strip():
+                self._model_names[f"{provider}/{model}"] = name.strip()
 
     def _opencode_model(self) -> str:
         """Translate a Daneel model name into an OpenCode provider/model id."""
@@ -217,6 +275,9 @@ class OpencodeBrain:
         self._last_history_len = 0
         self.active_model = ""
         self.failover_reason = ""
+        self.last_output_tokens = 0
+        self.last_answer_seconds = 0.0
+        self._plan_prompt_sent = False
 
     async def _catalog(self, ai: AsyncOpendcode, target: ModelCandidate) -> None:
         """Wait until provider discovery exposes the chosen model."""
@@ -256,6 +317,7 @@ class OpencodeBrain:
             models = await ai.client.model_list()
         except OpencodeError as exc:
             raise OllamaError(str(exc)) from exc
+        self._cache_model_names(models)
         return [
             f"{getattr(item, 'providerID', '')}/{getattr(item, 'id', '')}"
             for item in models
@@ -270,8 +332,11 @@ class OpencodeBrain:
         self.last_failure = None
         response: Any = None
         failure: BaseException | None = None
+        output_tokens = 0
+        started = time.monotonic()
 
         async def on_event(event: Any) -> None:
+            nonlocal output_tokens
             props = getattr(event, "properties", None) or {}
             event_type = getattr(event, "type", "")
             if event_type == "session.text.delta":
@@ -282,6 +347,12 @@ class OpencodeBrain:
                 self.last_failure = classify_failure(props.get("error"))
             elif event_type == "session.step.started":
                 self.last_agent = str(props.get("agent") or "")
+            elif event_type == "session.step.ended":
+                tokens = props.get("tokens") or {}
+                if isinstance(tokens, dict):
+                    value = tokens.get("output")
+                    if isinstance(value, (int, float)):
+                        output_tokens += int(value)
 
         async def sdk_confirm(action: str, request: dict[str, Any]) -> str:
             """Bridge OpenCode permission requests to Daneel's decision callback."""
@@ -310,6 +381,10 @@ class OpencodeBrain:
         if failure is not None:
             return chunks, [], str(failure), kind
         events = getattr(response, "events", None) or []
+        elapsed = max(time.monotonic() - started, 0.05)
+        text_length = sum(len(chunk.text) for chunk in chunks)
+        self.last_output_tokens = output_tokens or max(1, round(text_length / 4))
+        self.last_answer_seconds = elapsed
         return chunks, list(iter_tool_events(events)), None, "unknown"
 
     async def chat_stream(self, history: Sequence[Message]) -> AsyncIterator[Any]:
@@ -320,6 +395,12 @@ class OpencodeBrain:
         )
         if not prompt:
             return
+        if self.mode == "plan":
+            prompt = f"{MODE_INSTRUCTIONS['plan']}\n\n{prompt}"
+            self._plan_prompt_sent = True
+        elif self._plan_prompt_sent:
+            prompt = f"{MODE_INSTRUCTIONS['build']}\n\n{prompt}"
+            self._plan_prompt_sent = False
         ai = await self.start()
         if len(history) <= self._last_history_len:
             self.reset()
@@ -329,6 +410,7 @@ class OpencodeBrain:
             models = await ai.client.model_list()
         except OpencodeError as exc:
             raise OllamaError(str(exc)) from exc
+        self._cache_model_names(models)
         chain = self.policy.plan(self._opencode_model(), models)
         candidate = self.policy.next_available(chain)
         if candidate is None:

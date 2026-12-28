@@ -76,6 +76,12 @@ COMMANDS: tuple[Command, ...] = (
         "help_router",
         (Choice("auto", "router_auto"), Choice("manual", "router_manual")),
     ),
+    Command(
+        "mode",
+        "build|plan",
+        "help_mode",
+        (Choice("build", "mode_build"), Choice("plan", "mode_plan")),
+    ),
     Command("sessions", "", "help_sessions", "sessions"),
     Command("find", "<query>", "help_find", "search"),
     Command("export", "[id]", "help_export"),

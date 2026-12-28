@@ -37,3 +37,13 @@ def cli_confirmation(
         return False
 
     return confirm
+
+
+def cli_plan_notice(language: UILanguage) -> Confirm:
+    """Build a Plan-mode callback that reports the block without prompting."""
+
+    async def confirm(name: str, arguments: Arguments) -> bool:
+        print(t(language, "plan_blocked", action=name) + "\n", flush=True)
+        return False
+
+    return confirm

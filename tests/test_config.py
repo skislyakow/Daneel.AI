@@ -9,6 +9,7 @@ from daneel.config import (
     Settings,
     environ_without_dotenv_overrides,
     load_env_file,
+    resolve_mode,
 )
 
 
@@ -152,6 +153,7 @@ def test_preferences_round_trip(tmp_path: Path) -> None:
         "model": "qwen2.5:1.5b",
         "think": True,
         "auto_route": False,
+        "mode": "build",
     }
     assert PreferencesStore.load(path).preferences == Preferences(
         ui_language="ru",
@@ -205,3 +207,22 @@ def test_dotenv_does_not_override_saved_model() -> None:
     assert environ_without_dotenv_overrides(
         {**environ, **explicit}, explicit_keys={"DANEEL_MODEL"}, has_saved_model=True
     )["DANEEL_MODEL"] == "groq/llama-3.3-70b-versatile"
+
+
+def test_agent_mode_resolves_and_persists(tmp_path: Path) -> None:
+    assert resolve_mode(None) == "build"
+    assert resolve_mode("plan") == "plan"
+    assert resolve_mode("План") == "plan"
+    assert resolve_mode("action") == "build"
+    assert resolve_mode("Действие") == "build"
+    assert resolve_mode("unknown") == "build"
+
+    path = tmp_path / "settings.json"
+    store = PreferencesStore(path)
+    store.update(mode="plan")
+    assert PreferencesStore.load(path).preferences.mode == "plan"
+    assert Settings.from_env({}, preferences=store.preferences).mode == "plan"
+    assert (
+        Settings.from_env({"DANEEL_MODE": "build"}, preferences=store.preferences).mode
+        == "build"
+    )

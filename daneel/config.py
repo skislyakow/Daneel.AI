@@ -7,6 +7,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from platformdirs import user_config_dir, user_data_dir
 
@@ -29,6 +30,8 @@ DEFAULT_NUM_PREDICT = 512
 DEFAULT_TEMPERATURE = 0.4
 DEFAULT_KEEP_ALIVE = "30m"
 DEFAULT_BRAIN = "opencode"
+AgentMode = Literal["build", "plan"]
+DEFAULT_MODE: AgentMode = "build"
 DEFAULT_WEB_DAILY_LIMIT = 50
 DB_FILENAME = "sessions.sqlite3"
 PREFERENCES_FILENAME = "settings.json"
@@ -90,6 +93,18 @@ def resolve_brain(value: str | None) -> str:
         return DEFAULT_BRAIN
     mode = value.strip().lower()
     return mode if mode in {"legacy", "opencode"} else DEFAULT_BRAIN
+
+
+def resolve_mode(value: str | None) -> AgentMode:
+    """Resolve the agent mode: unrestricted Build or read-only Plan."""
+    if value is None:
+        return DEFAULT_MODE
+    mode = value.strip().lower()
+    if mode in {"plan", "план"}:
+        return "plan"
+    if mode in {"build", "action", "действие"}:
+        return "build"
+    return DEFAULT_MODE
 
 
 @dataclass(slots=True)
@@ -163,6 +178,7 @@ class Preferences:
     reply_language: ReplyLanguage = "auto"
     theme: str = DEFAULT_THEME
     model_mode: ModelMode = field(default_factory=ModelMode)
+    mode: AgentMode = DEFAULT_MODE
 
     @property
     def model(self) -> str:
@@ -194,6 +210,7 @@ class Preferences:
             ),
             theme=resolve_theme(theme if isinstance(theme, str) else None),
             model_mode=ModelMode.from_dict(data),
+            mode=resolve_mode(data.get("mode") if isinstance(data.get("mode"), str) else None),
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -203,6 +220,7 @@ class Preferences:
             "reply_language": self.reply_language,
             "theme": self.theme,
             **self.model_mode.to_dict(),
+            "mode": self.mode,
         }
 
     def with_environment(self, environ: Mapping[str, str]) -> Preferences:
@@ -224,6 +242,11 @@ class Preferences:
                 else self.theme
             ),
             model_mode=self.model_mode.with_environment(environ),
+            mode=(
+                resolve_mode(environ.get("DANEEL_MODE"))
+                if "DANEEL_MODE" in environ
+                else self.mode
+            ),
         )
 
     def with_overrides(
@@ -234,6 +257,7 @@ class Preferences:
         model: str | None = None,
         think: bool | None = None,
         auto_route: bool | None = None,
+        mode: str | None = None,
     ) -> Preferences:
         """Apply CLI or interface values over stored values."""
         return Preferences(
@@ -241,6 +265,7 @@ class Preferences:
             reply_language=reply_language or self.reply_language,
             theme=resolve_theme(theme, self.theme) if theme else self.theme,
             model_mode=self.model_mode.with_overrides(model, think, auto_route),
+            mode=resolve_mode(mode) if mode is not None else self.mode,
         )
 
 
@@ -250,7 +275,7 @@ def environ_without_dotenv_overrides(
     """Let a saved /model choice outrank defaults from a local .env file."""
     if not has_saved_model:
         return dict(environ)
-    keys = {"DANEEL_MODEL", "DANEEL_THINK", "DANEEL_ROUTER"}
+    keys = {"DANEEL_MODEL", "DANEEL_THINK", "DANEEL_ROUTER", "DANEEL_MODE"}
     return {
         key: value
         for key, value in environ.items()
@@ -314,6 +339,7 @@ class Settings:
     temperature: float = DEFAULT_TEMPERATURE
     keep_alive: str = DEFAULT_KEEP_ALIVE
     brain: str = DEFAULT_BRAIN
+    mode: AgentMode = DEFAULT_MODE
     web_daily_limit: int = DEFAULT_WEB_DAILY_LIMIT
 
     @property
@@ -357,6 +383,7 @@ class Settings:
             temperature=float(env.get("DANEEL_TEMPERATURE", str(DEFAULT_TEMPERATURE))),
             keep_alive=env.get("DANEEL_KEEP_ALIVE", DEFAULT_KEEP_ALIVE),
             brain=resolve_brain(env.get("DANEEL_BRAIN")),
+            mode=prefs.mode,
             web_daily_limit=int(
                 env.get("DANEEL_WEB_DAILY_LIMIT", str(DEFAULT_WEB_DAILY_LIMIT))
             ),
@@ -371,6 +398,7 @@ class Settings:
         think: bool | None = None,
         auto_route: bool | None = None,
         brain: str | None = None,
+        mode: str | None = None,
     ) -> Settings:
         """Return a copy with CLI values overriding the environment."""
         return Settings(
@@ -388,5 +416,6 @@ class Settings:
             temperature=self.temperature,
             keep_alive=self.keep_alive,
             brain=resolve_brain(brain) if brain is not None else self.brain,
+            mode=resolve_mode(mode) if mode is not None else self.mode,
             web_daily_limit=self.web_daily_limit,
         )
