@@ -83,6 +83,18 @@ async def test_run_dev_workflow_forwards_task_directory_and_stage_hook(
                 captured["on_stage"](name, iteration)
             return sample_result()
 
+    class FakeOpencode:
+        def __init__(self, *, directory: Any, config: Any, offline: bool) -> None:
+            captured["directory_arg"] = directory
+            captured["server_config"] = config
+
+        async def __aenter__(self) -> FakeOpencode:
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            captured["closed"] = True
+
+    monkeypatch.setattr(workflow_module, "AsyncOpencode", FakeOpencode)
     monkeypatch.setattr(workflow_module, "AsyncDevWorkflow", FakeWorkflow)
     brain = OpencodeBrain(
         model="opencode/hy4-flash-free",
@@ -95,6 +107,9 @@ async def test_run_dev_workflow_forwards_task_directory_and_stage_hook(
     assert result.approved is True
     assert captured["task"] == "add greeting helper"
     assert captured["directory"] == tmp_path.resolve()
-    assert captured["client"] is await brain.start()
+    assert Path(captured["directory_arg"]) == tmp_path.resolve()
+    assert isinstance(captured["client"], FakeOpencode)
+    assert "permissions" not in captured["server_config"]
+    assert captured.get("closed") is True
     assert stages == [("planning", 0), ("coding", 1), ("reviewing", 1)]
     assert captured["config"].planner_model == "opencode/hy4-flash-free"

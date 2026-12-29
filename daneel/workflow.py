@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from opencode import AsyncDevWorkflow, WorkflowConfig, WorkflowResult
+from opencode import AsyncDevWorkflow, AsyncOpencode, WorkflowConfig, WorkflowResult
 
 from . import config
 from .opencode_brain import OpencodeBrain
@@ -32,11 +32,16 @@ async def run_dev_workflow(
     workflow_config: WorkflowConfig | None = None,
 ) -> WorkflowResult:
     """Run AsyncDevWorkflow in the brain's workspace and return its result."""
-    ai = await brain.start()
-    workflow = AsyncDevWorkflow(
-        ai,
-        directory=brain.workspace,
-        config=workflow_config or build_workflow_config(brain),
-        on_stage=on_stage,
+    ai = AsyncOpencode(
+        directory=str(brain.workspace),
+        config=brain.workflow_settings(),
+        offline=brain.offline,
     )
-    return await workflow.run(task)
+    async with ai:
+        workflow = AsyncDevWorkflow(
+            ai,
+            directory=brain.workspace,
+            config=workflow_config or build_workflow_config(brain),
+            on_stage=on_stage,
+        )
+        return await workflow.run(task)

@@ -112,11 +112,12 @@ def opencode_settings(
     settings: dict[str, Any] = {
         "update": "disable",
         "providers": {"ollama": ollama},
-        "permissions": [
+    }
+    if ask_actions:
+        settings["permissions"] = [
             {"action": action, "resource": "*", "effect": "ask"}
             for action in ask_actions
-        ],
-    }
+        ]
     if mcp_command:
         settings["mcp"] = {
             "servers": {
@@ -201,6 +202,8 @@ class OpencodeBrain:
         self.keep_alive = config.DEFAULT_KEEP_ALIVE
         self.workspace = workspace or Path.cwd()
         self.offline = offline
+        self.ollama_base_url = ollama_base_url or config.DEFAULT_BASE_URL
+        self.mcp_command = mcp_command
         self.mode: AgentMode = resolve_mode(mode)
         self._custom_permissions = permissions
         self.permissions = dict(permissions or PERMISSIONS_BY_MODE[self.mode])
@@ -224,6 +227,12 @@ class OpencodeBrain:
         self.last_answer_seconds: float = 0.0
         self._model_names: dict[str, str] = {}
         self._plan_prompt_sent = False
+
+    def workflow_settings(self) -> dict[str, Any]:
+        """Server config for workflow sessions without global ask-permission races."""
+        return opencode_settings(
+            self.ollama_base_url, self.mcp_command, ask_actions=()
+        )
 
     def set_mode(self, mode: AgentMode | str) -> AgentMode:
         """Switch between Build and Plan permissions."""
