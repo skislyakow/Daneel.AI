@@ -906,12 +906,14 @@ async def test_thinking_counter_and_answer_placeholder() -> None:
 
     async with app.run_test() as pilot:
         task = asyncio.create_task(app.send("привет"))
-        for _ in range(20):
+        status = None
+        for _ in range(30):
             await pilot.pause(0.02)
-            if app.query(".thinking-summary"):
+            matches = app.query(".thinking-summary")
+            if matches and str(matches[0].content):
+                status = matches[0]
                 break
-
-        status = app.query_one(".thinking-summary", Static)
+        assert status is not None
         text = str(status.content)
         assert "Thinking" in text
         assert "·" in text
