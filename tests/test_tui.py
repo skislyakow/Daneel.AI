@@ -11,7 +11,7 @@ from textual.events import MouseScrollUp
 from textual.containers import VerticalScroll
 from textual.widgets import OptionList, Static
 
-from daneel import clipboard
+from daneel import clipboard, tui as tui_module
 from daneel.commands import COMMANDS
 from daneel.config import (
     HEAVY_MODEL,
@@ -26,12 +26,14 @@ from daneel.opencode_brain import OpencodeBrain
 from daneel.theme import available_themes
 from daneel.tools import FunctionTool, ToolRegistry
 from daneel.tools.filesystem import create_filesystem_tools
+from daneel.storage import SessionStore
 from daneel.tui import (
     DaneelApp,
     PromptInput,
     SPINNER_FRAMES,
     safe_export_name,
 )
+from tests.test_workflow import sample_result
 
 
 def mock_http() -> httpx.AsyncClient:
@@ -1616,3 +1618,118 @@ async def test_tui_plan_notice_is_localized() -> None:
         assert decision == "reject"
         notes = [str(child.content) for child in app.query_one("#log").children]
         assert any("Нажмите Tab" in note and "write: note.txt" in note for note in notes)
+
+
+async def test_workflow_command_validates_argument_and_legacy_brain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    http = mock_http()
+    app = DaneelApp(Conversation(OllamaClient(client=http)))
+    notices = capture_notifications(monkeypatch, app)
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"/workflow")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert any("Usage: /workflow" in text for text in notices)
+
+        await pilot.press(*"/workflow build something")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert any("requires --brain opencode" in text for text in notices)
+
+    await http.aclose()
+
+
+async def test_workflow_renders_stage_panels_and_saves_history(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    brain = OpencodeBrain(model="qwen3.5:4b", opencode_factory=lambda: None)
+    store = SessionStore(tmp_path / "workflow.sqlite3")
+    app = DaneelApp(Conversation(brain), store=store, workspace=tmp_path)
+    notices = capture_notifications(monkeypatch, app)
+    phases: list[str] = []
+
+    async def fake_workflow(
+        task: str,
+        client: Any,
+        *,
+        on_stage: Any = None,
+        workflow_config: Any = None,
+    ) -> Any:
+        assert task == "add greeting helper"
+        assert client is brain
+        for name, iteration in (("planning", 0), ("coding", 1), ("reviewing", 1)):
+            await on_stage(name, iteration)
+            phases.append(app._workflow_phase or "")
+        return sample_result()
+
+    monkeypatch.setattr(tui_module, "run_dev_workflow", fake_workflow)
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"/workflow add greeting helper")
+        await pilot.press("enter")
+        await pilot.pause(0.2)
+
+        assert phases == ["Planner", "Coder", "Reviewer"]
+        panels = list(app.query(".workflow-panel"))
+        assert len(panels) == 3
+        assert "workflow-plan" in panels[0].classes
+        assert "workflow-code" in panels[1].classes
+        assert "workflow-review" in panels[2].classes
+        assert "Add a greeting helper" in str(panels[0].content)
+        assert "+def greet()" in str(panels[1].content)
+        assert "Approved" in str(panels[2].content)
+        assert "Add docstring" in str(panels[2].content)
+        assert any("Workflow finished" in text for text in notices)
+        assert "/workflow add greeting helper" in str(app.query_one("#log").children[0].content)
+
+        sessions = store.list_sessions()
+        assert len(sessions) == 1
+        messages = store.load_messages(sessions[0].id)
+        assert len(messages) == 2
+        assert messages[0].role == "user"
+        assert "Add a greeting helper" in messages[1].content
+        assert "Approved" in messages[1].content
+
+    store.close()
+
+
+async def test_workflow_blocked_in_plan_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    brain = OpencodeBrain(model="qwen3.5:4b", opencode_factory=lambda: None)
+    app = DaneelApp(Conversation(brain), mode="plan")
+    called: list[str] = []
+
+    async def forbidden(*args: Any, **kwargs: Any) -> Any:
+        called.append("run")
+        return sample_result()
+
+    monkeypatch.setattr(tui_module, "run_dev_workflow", forbidden)
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"/workflow add feature")
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+
+        assert called == []
+        notes = [str(child.content) for child in app.query_one("#log").children]
+        assert any("Tab" in note and "workflow" in note for note in notes)
+
+
+async def test_workflow_reports_failure_in_chat(monkeypatch: pytest.MonkeyPatch) -> None:
+    brain = OpencodeBrain(model="qwen3.5:4b", opencode_factory=lambda: None)
+    app = DaneelApp(Conversation(brain))
+
+    async def failed(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("provider down")
+
+    monkeypatch.setattr(tui_module, "run_dev_workflow", failed)
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"/workflow add feature")
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+
+        messages = [str(child.content) for child in app.query_one("#log").children]
+        assert any("provider down" in item for item in messages)
+        assert app.query_one("#prompt", PromptInput).disabled is False

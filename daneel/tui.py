@@ -18,6 +18,7 @@ from textual.message import Message
 from textual.notifications import SeverityLevel
 from textual.screen import ModalScreen
 from textual.timer import Timer
+from opencode import WorkflowResult
 from textual.widgets import Button, OptionList, Static, TextArea
 from textual.widgets._option_list import Option
 
@@ -36,6 +37,7 @@ from .mcp_tools import build_domain_bridge
 from .opencode_brain import OpencodeBrain
 from .router import ModelRouter
 from .i18n import (
+    STRINGS,
     ReplyLanguage,
     UILanguage,
     build_system_prompt,
@@ -48,6 +50,7 @@ from .i18n import (
 from .storage import SessionStore
 from .theme import available_themes, register_themes
 from .tools import Arguments
+from .workflow import run_dev_workflow
 
 RIGHT_BUTTON = 3
 SPINNER_FRAMES = ("◌", "◍", "◉", "●", "◉", "◍")
@@ -59,6 +62,87 @@ def assistant_text(value: str) -> Text:
     escaped = re.sub(r"\*\*(.+?)\*\*", r"[bold]\1[/]", escaped)
     escaped = re.sub(r"`([^`\n]+)`", r"[cyan]\1[/]", escaped)
     return Text.from_markup(escaped)
+
+
+def _workflow_diff_text(diff: str, language: UILanguage) -> Text:
+    """Colorize patch lines for the Coder panel."""
+    body = Text()
+    if not diff.strip():
+        body.append(t(language, "workflow_diff_empty") + "\n", style="dim")
+        return body
+    for line in diff.splitlines()[:300]:
+        style = (
+            "green"
+            if line.startswith("+")
+            else "red"
+            if line.startswith("-")
+            else "dim"
+            if line.startswith(("--- ", "+++ ", "@@"))
+            else ""
+        )
+        body.append(line + "\n", style=style)
+    return body
+
+
+def workflow_stage_panels(result: WorkflowResult, language: UILanguage) -> list[Static]:
+    """Build bordered Planner, Coder and Reviewer panels in stage order."""
+    plan = result.plan
+    plan_text = Text()
+    plan_text.append(t(language, "workflow_plan_title") + "\n", style="bold")
+    plan_text.append(t(language, "workflow_plan_summary", text=plan.summary) + "\n")
+    if plan.files_to_modify:
+        plan_text.append(
+            t(language, "workflow_plan_files", files=", ".join(plan.files_to_modify))
+            + "\n"
+        )
+    plan_text.append(t(language, "workflow_plan_steps") + "\n", style="bold")
+    for index, step in enumerate(plan.steps, 1):
+        line = f"  {index}. {step.description}"
+        if step.target_files:
+            line += f" [{', '.join(step.target_files)}]"
+        plan_text.append(line + "\n")
+    if plan.verification_commands:
+        plan_text.append(
+            t(
+                language,
+                "workflow_plan_verify",
+                commands=", ".join(plan.verification_commands),
+            )
+            + "\n"
+        )
+
+    code_text = Text()
+    code_text.append(
+        t(language, "workflow_code_title", iteration=result.iterations) + "\n",
+        style="bold",
+    )
+    code_text.append_text(_workflow_diff_text(result.diff, language))
+
+    review = result.review
+    review_text = Text()
+    review_text.append(t(language, "workflow_review_title") + "\n", style="bold")
+    verdict_key = (
+        "workflow_review_approved" if result.approved else "workflow_review_rejected"
+    )
+    review_text.append(
+        t(language, verdict_key) + "\n",
+        style="bold green" if result.approved else "bold red",
+    )
+    review_text.append(review.summary + "\n")
+    if review.issues:
+        review_text.append(t(language, "workflow_review_issues") + "\n", style="bold")
+        for issue in review.issues:
+            location = f"{issue.file}:{issue.line}" if issue.line else issue.file
+            line = f"  [{issue.severity}] {location} — {issue.description}"
+            if issue.suggestion:
+                line += f" ({issue.suggestion})"
+            review_text.append(line + "\n")
+
+    return [
+        Static(plan_text, classes="workflow-panel workflow-plan"),
+        Static(code_text, classes="workflow-panel workflow-code"),
+        Static(review_text, classes="workflow-panel workflow-review"),
+    ]
 
 
 def safe_export_name(title: str, session_id: int) -> str:
@@ -328,6 +412,22 @@ class DaneelApp(App[None]):
     .note {
         color: $warning;
     }
+    .workflow-panel {
+        width: 100%;
+        border: round $border;
+        background: $panel;
+        padding: 1 2;
+        margin: 0 0 1 3;
+    }
+    .workflow-plan {
+        border-left: heavy $primary;
+    }
+    .workflow-code {
+        border-left: heavy $success;
+    }
+    .workflow-review {
+        border-left: heavy $warning;
+    }
     #composer {
         height: auto;
         background: $surface;
@@ -444,6 +544,7 @@ class DaneelApp(App[None]):
         self._thinking_timer: Timer | None = None
         self._thinking_widget: Static | None = None
         self._thinking_frame = 0
+        self._workflow_phase: str | None = None
         self._follow_output = True
 
     @property
@@ -1175,6 +1276,12 @@ class DaneelApp(App[None]):
                 self._set_mode(argument)
             else:
                 self._toast(t(self.lang, "usage_mode"), severity="warning")
+        elif name == "workflow":
+            task = raw_argument.strip()
+            if not task or task.startswith("<"):
+                self._toast(t(self.lang, "usage_workflow"), severity="warning")
+            else:
+                await self._run_workflow(task)
         elif name == "tools":
             self._show_tools_menu()
         elif name == "status":
@@ -1226,11 +1333,13 @@ class DaneelApp(App[None]):
         if self._thinking_widget is None:
             return
         spinner = SPINNER_FRAMES[self._thinking_frame]
+        key = "workflow_thinking" if self._workflow_phase else "thinking_elapsed"
         self._thinking_widget.update(
             t(
                 self.lang,
-                "thinking_elapsed",
+                key,
                 spinner=spinner,
+                phase=self._workflow_phase or "",
                 model=self.conversation.client.model,
                 duration=format_duration(elapsed),
             )
@@ -1340,6 +1449,100 @@ class DaneelApp(App[None]):
                     duration=format_duration(elapsed),
                 )
             )
+            if self._follow_output:
+                log.scroll_end(animate=False)
+            else:
+                self._toast(t(self.lang, "latest_ready"))
+            prompt.focus()
+
+    async def _run_workflow(self, task: str) -> None:
+        """Run AsyncDevWorkflow and render Planner, Coder and Reviewer panels."""
+        brain = self.conversation.client
+        if not isinstance(brain, OpencodeBrain):
+            self._toast(t(self.lang, "workflow_requires_opencode"), severity="warning")
+            return
+        if self.mode == "plan":
+            await self.confirm_opencode_permission("workflow", {})
+            return
+
+        prompt = self.query_one("#prompt", PromptInput)
+        log = self.query_one("#log", VerticalScroll)
+        self._busy = True
+        prompt.disabled = True
+        self._follow_output = True
+        self._workflow_phase = t(self.lang, "workflow_phase_planning")
+        start_len = len(self.conversation.messages)
+
+        await log.mount(Static(escape(f"/workflow {task}"), classes="message user"))
+        status = Static("", classes="thinking-summary")
+        await log.mount(status)
+        self._start_thinking(status)
+        log.scroll_end(animate=False)
+
+        async def on_stage(name: str, iteration: int) -> None:
+            key = f"workflow_phase_{name}"
+            self._workflow_phase = (
+                t(self.lang, key) if key in STRINGS[self.lang] else name
+            )
+            self._render_thinking(0)
+
+        try:
+            result = await run_dev_workflow(task, brain, on_stage=on_stage)
+            panels = workflow_stage_panels(result, self.lang)
+            for panel in panels:
+                await log.mount(panel)
+                if self._follow_output:
+                    log.scroll_end(animate=False)
+            texts = [str(panel.content.plain) for panel in panels]
+            self._transcript.extend(texts)
+            self._last_answer = "\n\n".join(texts)
+            self.conversation.messages.append(ChatMessage("user", f"/workflow {task}"))
+            self.conversation.messages.append(
+                ChatMessage("assistant", self._last_answer)
+            )
+            if self.current_session_id is None:
+                self.current_session_id = self.store.create_session(
+                    f"/workflow {task}"[:40],
+                    model=brain.model,
+                    reply_mode=self.reply_language,
+                )
+            self.store.append_messages(
+                self.current_session_id,
+                self.conversation.messages[start_len:],
+            )
+            self._toast(
+                t(
+                    self.lang,
+                    "workflow_done",
+                    approved=str(result.approved).lower(),
+                    iterations=result.iterations,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - report workflow failures in chat
+            detail = t(self.lang, "workflow_failed", detail=str(exc))
+            await log.mount(
+                Static(
+                    f"[bold red]{t(self.lang, 'error_prefix')}:[/] {escape(detail)}",
+                    classes="message error",
+                )
+            )
+            self._toast(detail, severity="error")
+        finally:
+            self._busy = False
+            prompt.disabled = False
+            elapsed = self._stop_thinking()
+            phase = self._workflow_phase or t(self.lang, "workflow_phase_reviewing")
+            status.update(
+                t(
+                    self.lang,
+                    "workflow_summary",
+                    phase=phase,
+                    model=brain.model,
+                    duration=format_duration(elapsed),
+                )
+            )
+            self._workflow_phase = None
+            self._render_status()
             if self._follow_output:
                 log.scroll_end(animate=False)
             else:

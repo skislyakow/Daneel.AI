@@ -23,6 +23,7 @@
 * `main.py` — точка входа: запускает TUI или текстовый режим (`--cli`).
 * `daneel/opencode_brain.py` — адаптер `Conversation` к `opencode-py` (включён при `DANEEL_BRAIN=opencode`).
 * `daneel/model_policy.py` — цепочка бесплатных веб-моделей, кулдаун провайдеров и локальный fallback.
+* `daneel/workflow.py` — оркестрация `AsyncDevWorkflow` (Planner → Coder → Reviewer) из `opencode-py>=1.8.0`; запускается командой `/workflow <задача>` в opencode-режиме, результаты этапов рендерятся в TUI отдельными бордер-панелями и сохраняются в SQLite.
 * `daneel/mcp_tools.py`, `daneel/mcp_stdio.py` — stdio MCP-сервер с доменными инструментами для OpenCode.
 * `daneel/core.py` — ядро: `OllamaClient` (потоковый `/api/chat`), `Conversation` (история) и цикл вызова инструментов.
 * `daneel/agents/` — профили агентов (`Agent`), `DaneelRouter`, инструменты `Daneel_Worker_Home` и `Daneel_Worker_Corp`.

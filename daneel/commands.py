@@ -87,6 +87,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("export", "[id]", "help_export"),
     Command("new", "", "help_new"),
     Command("latest", "", "help_latest"),
+    Command("workflow", "<task>", "help_workflow"),
     Command("tools", "", "help_tools"),
     Command("status", "", "help_status"),
     Command("clear", "", "help_clear"),

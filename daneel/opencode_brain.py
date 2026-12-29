@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 import httpx
 from opencode import (
-    AsyncOpendcode,
+    AsyncOpencode,
     ExecutionFailure,
     MCPToolBridge,
     OpencodeError,
@@ -64,7 +64,7 @@ MODE_INSTRUCTIONS: dict[AgentMode, str] = {
 }
 DISCOVERY_TIMEOUT = 30.0
 DISCOVERY_INTERVAL = 0.5
-OpencodeFactory = Callable[[], AsyncOpendcode]
+OpencodeFactory = Callable[[], AsyncOpencode]
 
 
 def _ollama_v1(base_url: str) -> str:
@@ -141,8 +141,8 @@ def _default_factory(
     """Build the SDK entry point with updates disabled by default."""
     settings = opencode_settings(ollama_base_url, mcp_command)
 
-    def factory() -> AsyncOpendcode:
-        return AsyncOpendcode(
+    def factory() -> AsyncOpencode:
+        return AsyncOpencode(
             directory=str(workspace),
             config=settings,
             offline=offline,
@@ -213,7 +213,7 @@ class OpencodeBrain:
             mcp_servers,
             mcp_command,
         )
-        self._ai: AsyncOpendcode | None = None
+        self._ai: AsyncOpencode | None = None
         self._session: Any = None
         self._last_history_len = 0
         self.active_model: str = ""
@@ -255,7 +255,7 @@ class OpencodeBrain:
         name = self.model.strip()
         return name if "/" in name else f"{self.policy.local_provider}/{name}"
 
-    async def start(self) -> AsyncOpendcode:
+    async def start(self) -> AsyncOpencode:
         """Start the SDK server on first use."""
         if self._ai is None:
             self._ai = self._factory()
@@ -279,7 +279,7 @@ class OpencodeBrain:
         self.last_answer_seconds = 0.0
         self._plan_prompt_sent = False
 
-    async def _catalog(self, ai: AsyncOpendcode, target: ModelCandidate) -> None:
+    async def _catalog(self, ai: AsyncOpencode, target: ModelCandidate) -> None:
         """Wait until provider discovery exposes the chosen model."""
         deadline = asyncio.get_running_loop().time() + DISCOVERY_TIMEOUT
         while True:
@@ -299,7 +299,7 @@ class OpencodeBrain:
             await asyncio.sleep(DISCOVERY_INTERVAL)
 
     async def _ensure_session(
-        self, ai: AsyncOpendcode, candidate: ModelCandidate
+        self, ai: AsyncOpencode, candidate: ModelCandidate
     ) -> Any:
         """Create or switch the OpenCode session to the selected model."""
         if self._session is None:
