@@ -28,11 +28,13 @@ class FakeSession:
         events: list[FakeEvent],
         on_prompt: Any = None,
     ) -> None:
+        self.id = "ses_test"
         self.model = model
         self.events = events
         self.on_prompt = on_prompt
         self.prompts: list[str] = []
         self.switches: list[str] = []
+        self.agent: str | None = None
 
     async def use_model(self, model: str) -> None:
         self.switches.append(model)
@@ -52,7 +54,7 @@ class FakeSession:
                 self, text, on_event, tool_executor=tool_executor
             )
         for event in self.events:
-            if event.type == "session.text.delta" and on_event is not None:
+            if on_event is not None:
                 await on_event(event)
         return FakeResponse(self.events)
 
@@ -75,6 +77,9 @@ def _catalog_entry(model_id: str, *, free: bool = True) -> dict[str, Any]:
 class FakeClient:
     def __init__(self, models: list[str]) -> None:
         self.models = models
+
+    async def session_switch_agent(self, session_id: str, agent: str) -> None:
+        self.switched_agent = agent
 
     async def model_list(self) -> list[dict[str, Any]]:
         return [
@@ -104,8 +109,11 @@ class FakeOpendcode:
     async def __aexit__(self, *args: Any) -> None:
         self.exited = True
 
-    async def create_session(self, model: str) -> FakeSession:
+    async def create_session(
+        self, model: str, agent: str | None = None
+    ) -> FakeSession:
         session = FakeSession(model, self._events, self._on_prompt)
+        session.agent = agent
         self.sessions.append(session)
         return session
 

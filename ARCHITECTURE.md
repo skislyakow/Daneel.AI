@@ -26,7 +26,7 @@
 * `daneel/workflow.py` — оркестрация `AsyncDevWorkflow` (Planner → Coder → Reviewer) из `opencode-py>=1.8.0`; запускается командой `/workflow <задача>` в opencode-режиме, результаты этапов рендерятся в TUI отдельными бордер-панелями и сохраняются в SQLite.
 * `daneel/mcp_tools.py`, `daneel/mcp_stdio.py` — stdio MCP-сервер с доменными инструментами для OpenCode.
 * `daneel/core.py` — ядро: `OllamaClient` (потоковый `/api/chat`), `Conversation` (история) и цикл вызова инструментов.
-* `daneel/agents/` — профили агентов (`Agent`), `DaneelRouter`, инструменты `Daneel_Worker_Home` и `Daneel_Worker_Corp`.
+* `daneel/agents/` — профили агентов (`Agent`), `DaneelRouter`, инструменты `Daneel_Worker_Home` и `Daneel_Worker_Corp`; `opencode_agents.py` — определения нативных агентов OpenCode (`general`, `home`, `corp`), зеркально вынесенные в `.opencode/agents/*.md`.
 * `daneel/clipboard.py` — чтение системного буфера с фолбэком на внутренний буфер приложения.
 * `daneel/commands.py` — реестр слеш-команд и их аргументов; используется всплывающей палитрой.
 * `daneel/storage.py` — SQLite-хранилище сессий: таблицы `sessions`, `messages` и `notes`, внешний ключ, индекс по порядку сообщений и FTS5-индекс текста сообщений.

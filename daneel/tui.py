@@ -671,7 +671,11 @@ class DaneelApp(App[None]):
                 else getattr(client, "active_model", "") or client.model
             )
             tps = f"{self._tok_s:.1f} tok/s" if self._tok_s is not None else "— tok/s"
-            agent = self.conversation.active_agent.name
+            agent = (
+                (getattr(client, "last_agent", "") or getattr(client, "agent", ""))
+                if isinstance(client, OpencodeBrain)
+                else self.conversation.active_agent.name
+            )
             auto = f" · {t(self.lang, 'workflow_auto_label')}" if self.workflow_auto else ""
             self._mode_status.update(
                 Text.assemble(

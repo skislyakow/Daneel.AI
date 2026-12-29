@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: ready-for-human
 Type: task
 Blocked by: 03
 
@@ -20,3 +20,8 @@ Blocked by: 03
 
 - Запрос про заметки уходит агенту `home`, про письма/документы — `corp`, остальное — `general`.
 - В статусе видно выбранного агента, legacy-роутер не используется при `DANEEL_BRAIN=opencode`.
+
+## Comments
+
+- 2026-12-29 — реализовано (вариант А): `DaneelRouter` остаётся детерминированным выбором имени роли, но в opencode-режиме вызывает `OpencodeBrain.set_agent()` вместо подстановки `system_prompt` и не меняет выбранную модель. Агенты описаны в `daneel/agents/opencode_agents.py` (единый источник), зеркально вынесены в `.opencode/agents/{general,home,corp}.md` и передаются в конфиг сервера через `opencode_settings()` (`default_agent: general`, `agents` с `system` и минимальными правами: `home`/`corp` запрещают `edit`/`shell` и разрешают `daneel_*`). Воркфлоу использует отдельный клиент без агентов (`include_agents=False`), как и требовал пользователь. Нижняя строка показывает `last_agent` из события `session.step.started`. `uv run pytest -q` → 209 passed. Awaiting user eye-check.
+

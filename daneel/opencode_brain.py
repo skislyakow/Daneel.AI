@@ -21,6 +21,7 @@ from opencode import (
 )
 
 from . import config
+from .agents.opencode_agents import AGENT_DEFINITIONS, DEFAULT_AGENT, agent_config
 from .core import Message, OllamaError, TextChunk, ToolResultEvent
 PermissionDecision = Literal["once", "always", "reject"]
 PermissionCallback = Callable[[str, dict[str, Any]], Any]
@@ -100,6 +101,7 @@ def opencode_settings(
     ollama_base_url: str,
     mcp_command: list[str] | None = None,
     ask_actions: tuple[str, ...] = ("shell", "bash", "write", "edit", "patch"),
+    include_agents: bool = True,
 ) -> dict[str, Any]:
     """Build the OpenCode server config with explicit ask-permissions."""
     ollama: dict[str, Any] = {
@@ -118,6 +120,8 @@ def opencode_settings(
             {"action": action, "resource": "*", "effect": "ask"}
             for action in ask_actions
         ]
+    if include_agents:
+        settings.update(agent_config())
     if mcp_command:
         settings["mcp"] = {
             "servers": {
@@ -209,6 +213,8 @@ class OpencodeBrain:
         self.permissions = dict(permissions or PERMISSIONS_BY_MODE[self.mode])
         self.policy = policy or ModelPolicy(local_model=config.DEFAULT_MODEL)
         self.confirm = confirm
+        self.agent: str = DEFAULT_AGENT
+        self._session_agent: str = ""
         self._factory = opencode_factory or _default_factory(
             self.workspace,
             offline,
@@ -231,8 +237,18 @@ class OpencodeBrain:
     def workflow_settings(self) -> dict[str, Any]:
         """Server config for workflow sessions without global ask-permission races."""
         return opencode_settings(
-            self.ollama_base_url, self.mcp_command, ask_actions=()
+            self.ollama_base_url,
+            self.mcp_command,
+            ask_actions=(),
+            include_agents=False,
         )
+
+    def set_agent(self, name: str) -> str:
+        """Select the OpenCode agent role without changing the active model."""
+        if name in AGENT_DEFINITIONS:
+            self.agent = name
+            self.last_agent = name
+        return self.agent
 
     def set_mode(self, mode: AgentMode | str) -> AgentMode:
         """Switch between Build and Plan permissions."""
@@ -286,6 +302,8 @@ class OpencodeBrain:
         self.failover_reason = ""
         self.last_output_tokens = 0
         self.last_answer_seconds = 0.0
+        self.last_agent = self.agent
+        self._session_agent = ""
         self._plan_prompt_sent = False
 
     async def _catalog(self, ai: AsyncOpencode, target: ModelCandidate) -> None:
@@ -310,12 +328,18 @@ class OpencodeBrain:
     async def _ensure_session(
         self, ai: AsyncOpencode, candidate: ModelCandidate
     ) -> Any:
-        """Create or switch the OpenCode session to the selected model."""
+        """Create or switch the OpenCode session to the selected model and agent."""
         if self._session is None:
             await self._catalog(ai, candidate)
-            self._session = await ai.create_session(model=candidate.id)
+            self._session = await ai.create_session(
+                model=candidate.id, agent=self.agent
+            )
+            self._session_agent = self.agent
         elif candidate.id != self.active_model:
             await self._session.use_model(candidate.id)
+        if self._session_agent != self.agent:
+            await ai.client.session_switch_agent(self._session.id, self.agent)
+            self._session_agent = self.agent
         self.active_model = candidate.id
         return self._session
 

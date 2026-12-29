@@ -303,6 +303,10 @@ class Conversation:
                 text, auto_route=self.auto_route, manual_model=self.manual_model
             )
         self.active_agent = self.agent_router.route(text)
+        set_agent = getattr(self.client, "set_agent", None)
+        if callable(set_agent):
+            set_agent(self.active_agent.name)
+            return
         if self.active_agent.name != "general" and getattr(
             self.client, "force_heavy_for_roles", True
         ):
