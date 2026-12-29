@@ -17,4 +17,6 @@ Type: task
 
 ## Проверка
 
-`uv run pytest -q` → 199 passed; `uv lock --check` и `compileall` чистые. Awaiting user eye-check.
+`uv run pytest -q` → 199 passed; `uv lock --check` и `compileall` чистые.
+
+- 2026-12-29 — первый живой тест: `Permission request not found: per_...` на этапе Coder. Причина — гонка в сервере OpenCode между `permission.asked` и `session_permission_reply` из-за глобальных `effect: "ask"`-правил из тикета 07, которые наследовали сессии воркфлоу. Исправлено: `run_dev_workflow` поднимает отдельный `AsyncOpencode` с `brain.workflow_settings()` без `ask`-правил; безопасность обеспечивает `ToolExecutor.safe_dev` внутри `AsyncDevWorkflow`. Коммит `28449b1`. Awaiting user eye-check.
