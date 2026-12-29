@@ -1649,20 +1649,35 @@ async def test_workflow_renders_stage_panels_and_saves_history(
     app = DaneelApp(Conversation(brain), store=store, workspace=tmp_path)
     notices = capture_notifications(monkeypatch, app)
     phases: list[str] = []
+    live_updates: list[str] = []
 
     async def fake_workflow(
         task: str,
         client: Any,
         *,
         on_stage: Any = None,
+        on_delta: Any = None,
+        on_result: Any = None,
         workflow_config: Any = None,
     ) -> Any:
         assert task == "add greeting helper"
         assert client is brain
-        for name, iteration in (("planning", 0), ("coding", 1), ("reviewing", 1)):
-            await on_stage(name, iteration)
-            phases.append(app._workflow_phase or "")
-        return sample_result()
+        result = sample_result()
+        await on_stage("planning", 0)
+        await on_delta("planning", "Analyzing files... ")
+        await on_delta("planning", "plan ready")
+        live_updates.append(str(app._workflow_live.content))
+        phases.append(app._workflow_phase or "")
+        await on_result("planning", result.plan)
+        await on_stage("coding", 1)
+        await on_delta("coding", "Writing helper")
+        phases.append(app._workflow_phase or "")
+        await on_result("coding", (result.diff, 1))
+        await on_stage("reviewing", 1)
+        await on_delta("reviewing", "Checking diff")
+        phases.append(app._workflow_phase or "")
+        await on_result("reviewing", result.review)
+        return result
 
     monkeypatch.setattr(tui_module, "run_dev_workflow", fake_workflow)
 
@@ -1672,6 +1687,7 @@ async def test_workflow_renders_stage_panels_and_saves_history(
         await pilot.pause(0.2)
 
         assert phases == ["Planner", "Coder", "Reviewer"]
+        assert any("Analyzing files" in text for text in live_updates)
         panels = list(app.query(".workflow-panel"))
         assert len(panels) == 3
         assert "workflow-plan" in panels[0].classes

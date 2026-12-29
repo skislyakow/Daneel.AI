@@ -70,11 +70,15 @@ async def test_run_dev_workflow_forwards_task_directory_and_stage_hook(
             directory: Any,
             config: Any,
             on_stage: Any,
+            on_delta: Any = None,
+            on_result: Any = None,
         ) -> None:
             captured["client"] = client
             captured["directory"] = Path(directory)
             captured["config"] = config
             captured["on_stage"] = on_stage
+            captured["on_delta"] = on_delta
+            captured["on_result"] = on_result
 
         async def run(self, task: str) -> WorkflowResult:
             captured["task"] = task
@@ -95,14 +99,20 @@ async def test_run_dev_workflow_forwards_task_directory_and_stage_hook(
             captured["closed"] = True
 
     monkeypatch.setattr(workflow_module, "AsyncOpencode", FakeOpencode)
-    monkeypatch.setattr(workflow_module, "AsyncDevWorkflow", FakeWorkflow)
+    monkeypatch.setattr(workflow_module, "StreamingDevWorkflow", FakeWorkflow)
     brain = OpencodeBrain(
         model="opencode/hy4-flash-free",
         workspace=tmp_path,
         opencode_factory=lambda: FakeAI(),
     )
 
-    result = await run_dev_workflow("add greeting helper", brain, on_stage=lambda n, i: None)
+    result = await run_dev_workflow(
+        "add greeting helper",
+        brain,
+        on_stage=lambda n, i: None,
+        on_delta=lambda s, t: None,
+        on_result=lambda s, p: None,
+    )
 
     assert result.approved is True
     assert captured["task"] == "add greeting helper"
@@ -113,3 +123,35 @@ async def test_run_dev_workflow_forwards_task_directory_and_stage_hook(
     assert captured.get("closed") is True
     assert stages == [("planning", 0), ("coding", 1), ("reviewing", 1)]
     assert captured["config"].planner_model == "opencode/hy4-flash-free"
+    assert captured["on_delta"] is not None
+    assert captured["on_result"] is not None
+
+
+def test_filesystem_diff_captures_created_and_modified_files(tmp_path: Path) -> None:
+    target = tmp_path / "hello.txt"
+    target.write_text("old line\n", encoding="utf-8")
+    before = workflow_module._snapshot_files(tmp_path)
+
+    target.write_text("old line\nnew line\n", encoding="utf-8")
+    created = tmp_path / "new.txt"
+    created.write_text("created\n", encoding="utf-8")
+
+    diff = workflow_module._filesystem_diff(tmp_path, before)
+
+    assert " old line" in diff
+    assert "+new line" in diff
+    assert "+++ new.txt" in diff
+    assert "+created" in diff
+
+
+def test_delta_text_extracts_progress_from_events() -> None:
+    class Event:
+        def __init__(self, type_: str, props: dict[str, Any]) -> None:
+            self.type = type_
+            self.properties = props
+
+    assert workflow_module._delta_text(Event("session.text.delta", {"delta": "plan"})) == "plan"
+    assert "[tool write]" in workflow_module._delta_text(
+        Event("session.tool.input.started", {"name": "write"})
+    )
+    assert workflow_module._delta_text(Event("session.step.started", {})) == ""

@@ -84,25 +84,24 @@ def _workflow_diff_text(diff: str, language: UILanguage) -> Text:
     return body
 
 
-def workflow_stage_panels(result: WorkflowResult, language: UILanguage) -> list[Static]:
-    """Build bordered Planner, Coder and Reviewer panels in stage order."""
-    plan = result.plan
-    plan_text = Text()
-    plan_text.append(t(language, "workflow_plan_title") + "\n", style="bold")
-    plan_text.append(t(language, "workflow_plan_summary", text=plan.summary) + "\n")
+def workflow_plan_panel(plan: Any, language: UILanguage) -> Static:
+    """Build the bordered Planner panel from an ImplementationPlan."""
+    body = Text()
+    body.append(t(language, "workflow_plan_title") + "\n", style="bold")
+    body.append(t(language, "workflow_plan_summary", text=plan.summary) + "\n")
     if plan.files_to_modify:
-        plan_text.append(
+        body.append(
             t(language, "workflow_plan_files", files=", ".join(plan.files_to_modify))
             + "\n"
         )
-    plan_text.append(t(language, "workflow_plan_steps") + "\n", style="bold")
+    body.append(t(language, "workflow_plan_steps") + "\n", style="bold")
     for index, step in enumerate(plan.steps, 1):
         line = f"  {index}. {step.description}"
         if step.target_files:
             line += f" [{', '.join(step.target_files)}]"
-        plan_text.append(line + "\n")
+        body.append(line + "\n")
     if plan.verification_commands:
-        plan_text.append(
+        body.append(
             t(
                 language,
                 "workflow_plan_verify",
@@ -110,38 +109,48 @@ def workflow_stage_panels(result: WorkflowResult, language: UILanguage) -> list[
             )
             + "\n"
         )
+    return Static(body, classes="workflow-panel workflow-plan")
 
-    code_text = Text()
-    code_text.append(
-        t(language, "workflow_code_title", iteration=result.iterations) + "\n",
-        style="bold",
+
+def workflow_code_panel(diff: str, iteration: int, language: UILanguage) -> Static:
+    """Build the bordered Coder panel with a colorized diff."""
+    body = Text()
+    body.append(
+        t(language, "workflow_code_title", iteration=iteration) + "\n", style="bold"
     )
-    code_text.append_text(_workflow_diff_text(result.diff, language))
+    body.append_text(_workflow_diff_text(diff, language))
+    return Static(body, classes="workflow-panel workflow-code")
 
-    review = result.review
-    review_text = Text()
-    review_text.append(t(language, "workflow_review_title") + "\n", style="bold")
+
+def workflow_review_panel(verdict: Any, approved: bool, language: UILanguage) -> Static:
+    """Build the bordered Reviewer panel with a verdict and issues."""
+    body = Text()
+    body.append(t(language, "workflow_review_title") + "\n", style="bold")
     verdict_key = (
-        "workflow_review_approved" if result.approved else "workflow_review_rejected"
+        "workflow_review_approved" if approved else "workflow_review_rejected"
     )
-    review_text.append(
+    body.append(
         t(language, verdict_key) + "\n",
-        style="bold green" if result.approved else "bold red",
+        style="bold green" if approved else "bold red",
     )
-    review_text.append(review.summary + "\n")
-    if review.issues:
-        review_text.append(t(language, "workflow_review_issues") + "\n", style="bold")
-        for issue in review.issues:
+    body.append(verdict.summary + "\n")
+    if verdict.issues:
+        body.append(t(language, "workflow_review_issues") + "\n", style="bold")
+        for issue in verdict.issues:
             location = f"{issue.file}:{issue.line}" if issue.line else issue.file
             line = f"  [{issue.severity}] {location} — {issue.description}"
             if issue.suggestion:
                 line += f" ({issue.suggestion})"
-            review_text.append(line + "\n")
+            body.append(line + "\n")
+    return Static(body, classes="workflow-panel workflow-review")
 
+
+def workflow_stage_panels(result: WorkflowResult, language: UILanguage) -> list[Static]:
+    """Build bordered Planner, Coder and Reviewer panels in stage order."""
     return [
-        Static(plan_text, classes="workflow-panel workflow-plan"),
-        Static(code_text, classes="workflow-panel workflow-code"),
-        Static(review_text, classes="workflow-panel workflow-review"),
+        workflow_plan_panel(result.plan, language),
+        workflow_code_panel(result.diff, result.iterations, language),
+        workflow_review_panel(result.review, result.approved, language),
     ]
 
 
@@ -428,6 +437,15 @@ class DaneelApp(App[None]):
     .workflow-review {
         border-left: heavy $warning;
     }
+    .workflow-live {
+        width: 100%;
+        border: round $border;
+        background: $panel-darken-1;
+        padding: 0 2;
+        margin: 0 0 1 3;
+        max-height: 8;
+        color: $text-muted;
+    }
     #composer {
         height: auto;
         background: $surface;
@@ -545,6 +563,8 @@ class DaneelApp(App[None]):
         self._thinking_widget: Static | None = None
         self._thinking_frame = 0
         self._workflow_phase: str | None = None
+        self._workflow_live: Static | None = None
+        self._workflow_live_text: dict[str, str] = {}
         self._follow_output = True
 
     @property
@@ -1456,7 +1476,7 @@ class DaneelApp(App[None]):
             prompt.focus()
 
     async def _run_workflow(self, task: str) -> None:
-        """Run AsyncDevWorkflow and render Planner, Coder and Reviewer panels."""
+        """Run StreamingDevWorkflow with live progress and stage panels."""
         brain = self.conversation.client
         if not isinstance(brain, OpencodeBrain):
             self._toast(t(self.lang, "workflow_requires_opencode"), severity="warning")
@@ -1471,31 +1491,72 @@ class DaneelApp(App[None]):
         prompt.disabled = True
         self._follow_output = True
         self._workflow_phase = t(self.lang, "workflow_phase_planning")
+        self._workflow_live_text = {}
+        panel_texts: list[str] = []
+        iteration = 0
         start_len = len(self.conversation.messages)
 
         await log.mount(Static(escape(f"/workflow {task}"), classes="message user"))
         status = Static("", classes="thinking-summary")
         await log.mount(status)
+        self._workflow_live = Static("", classes="workflow-live")
+        await log.mount(self._workflow_live)
         self._start_thinking(status)
         log.scroll_end(animate=False)
 
-        async def on_stage(name: str, iteration: int) -> None:
+        def render_live(stage: str, step: int = 0) -> None:
+            header = t(self.lang, f"workflow_phase_{stage}")
+            if step:
+                header += f" · {step}"
+            tail = self._workflow_live_text.get(stage, "")[-1200:]
+            self._workflow_live.update(Text.assemble((header + "\n", "bold"), (tail, "dim")))
+            if self._follow_output:
+                log.scroll_end(animate=False)
+
+        async def on_stage(name: str, step: int) -> None:
+            nonlocal iteration
+            iteration = step
             key = f"workflow_phase_{name}"
-            self._workflow_phase = (
-                t(self.lang, key) if key in STRINGS[self.lang] else name
-            )
+            self._workflow_phase = t(self.lang, key) if key in STRINGS[self.lang] else name
+            self._workflow_live_text.setdefault(name, "")
+            render_live(name, step if name != "planning" else 0)
             self._render_thinking(0)
 
+        async def on_delta(stage: str, text: str) -> None:
+            self._workflow_live_text[stage] = (
+                self._workflow_live_text.get(stage, "") + text
+            )
+            render_live(stage, iteration if stage != "planning" else 0)
+
+        async def mount_panel(panel: Static) -> None:
+            await log.mount(panel)
+            panel_texts.append(str(panel.content.plain))
+            if self._follow_output:
+                log.scroll_end(animate=False)
+
+        async def on_result(stage: str, payload: Any) -> None:
+            if stage == "planning":
+                await mount_panel(workflow_plan_panel(payload, self.lang))
+            elif stage == "coding":
+                diff, step = payload
+                await mount_panel(workflow_code_panel(diff, step, self.lang))
+            elif stage == "reviewing":
+                approved = payload.approved or not any(
+                    issue.severity in ("critical", "major")
+                    for issue in payload.issues
+                )
+                await mount_panel(workflow_review_panel(payload, approved, self.lang))
+
         try:
-            result = await run_dev_workflow(task, brain, on_stage=on_stage)
-            panels = workflow_stage_panels(result, self.lang)
-            for panel in panels:
-                await log.mount(panel)
-                if self._follow_output:
-                    log.scroll_end(animate=False)
-            texts = [str(panel.content.plain) for panel in panels]
-            self._transcript.extend(texts)
-            self._last_answer = "\n\n".join(texts)
+            result = await run_dev_workflow(
+                task,
+                brain,
+                on_stage=on_stage,
+                on_delta=on_delta,
+                on_result=on_result,
+            )
+            self._transcript.extend(panel_texts)
+            self._last_answer = "\n\n".join(panel_texts)
             self.conversation.messages.append(ChatMessage("user", f"/workflow {task}"))
             self.conversation.messages.append(
                 ChatMessage("assistant", self._last_answer)
@@ -1542,6 +1603,9 @@ class DaneelApp(App[None]):
                 )
             )
             self._workflow_phase = None
+            self._workflow_live.styles.display = "none"
+            self._workflow_live = None
+            self._workflow_live_text = {}
             self._render_status()
             if self._follow_output:
                 log.scroll_end(animate=False)
