@@ -26,7 +26,7 @@ REPLY_INSTRUCTIONS: Final[dict[ReplyLanguage, str]] = {
 
 STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
     "en": {
-        "footer_hints": "/ commands · tab mode · enter send · shift+enter newline · ctrl+t language",
+        "footer_hints": "/ commands · tab mode · ctrl+p workflow · enter send · shift+enter newline · ctrl+t language",
         "palette_hints": "↑↓ move · enter select · esc close",
         "welcome": (
             "🤖 [bold cyan]Daneel.AI[/] — local agent, running offline.\n"
@@ -42,8 +42,13 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "workspace": "{path}",
         "latest_ready": "Response ready — /latest",
         "help_latest": "scroll to the latest message",
-        "help_workflow": "run Planner → Coder → Reviewer workflow",
-        "usage_workflow": "Usage: /workflow <task>",
+        "help_workflow": "run Planner → Coder → Reviewer workflow or toggle auto",
+        "usage_workflow": "Usage: /workflow auto|off|<task>",
+        "workflow_auto_on": "Workflow auto enabled",
+        "workflow_auto_off": "Workflow auto disabled",
+        "workflow_auto_plan_paused": "Workflow auto paused in Plan mode",
+        "workflow_auto_binding": "Workflow",
+        "workflow_auto_label": "Workflow",
         "workflow_requires_opencode": "Workflow requires --brain opencode.",
         "workflow_started": "Workflow started: {task}",
         "workflow_done": "Workflow finished · approved: {approved} · iterations: {iterations}",
@@ -173,7 +178,7 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "copy_last": "last answer only",
     },
     "ru": {
-        "footer_hints": "/ команды · tab режим · enter отправить · shift+enter новая строка · ctrl+t язык",
+        "footer_hints": "/ команды · tab режим · ctrl+p воркфлоу · enter отправить · shift+enter новая строка · ctrl+t язык",
         "palette_hints": "↑↓ выбор · enter применить · esc закрыть",
         "welcome": (
             "🤖 [bold cyan]Daneel.AI[/] — локальный агент, работает офлайн.\n"
@@ -189,8 +194,13 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "workspace": "{path}",
         "latest_ready": "Ответ готов — /latest",
         "help_latest": "перейти к последнему сообщению",
-        "help_workflow": "запустить воркфлоу Planner → Coder → Reviewer",
-        "usage_workflow": "Использование: /workflow <задача>",
+        "help_workflow": "запустить воркфлоу Planner → Coder → Reviewer или включить авто",
+        "usage_workflow": "Использование: /workflow auto|off|<задача>",
+        "workflow_auto_on": "Авто-воркфлоу включён",
+        "workflow_auto_off": "Авто-воркфлоу выключен",
+        "workflow_auto_plan_paused": "Авто-воркфлоу приостановлен в режиме Plan",
+        "workflow_auto_binding": "Воркфлоу",
+        "workflow_auto_label": "Workflow",
         "workflow_requires_opencode": "Воркфлоу требует --brain opencode.",
         "workflow_started": "Воркфлоу запущен: {task}",
         "workflow_done": "Воркфлоу завершён · одобрено: {approved} · итераций: {iterations}",

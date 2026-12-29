@@ -12,6 +12,7 @@ from opencode import (
 )
 
 from daneel import workflow as workflow_module
+from daneel.model_policy import ModelPolicy
 from daneel.opencode_brain import OpencodeBrain
 from daneel.workflow import build_workflow_config, run_dev_workflow
 
@@ -125,6 +126,47 @@ async def test_run_dev_workflow_forwards_task_directory_and_stage_hook(
     assert captured["config"].planner_model == "opencode/hy4-flash-free"
     assert captured["on_delta"] is not None
     assert captured["on_result"] is not None
+
+
+async def test_workflow_honors_daily_web_limit_and_records_usage(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    seen_configs: list[Any] = []
+
+    class FakeWorkflow:
+        def __init__(self, client: Any, *, directory: Any, config: Any, on_stage: Any, **kwargs: Any) -> None:
+            seen_configs.append(config)
+            self.on_stage = on_stage
+
+        async def run(self, task: str) -> WorkflowResult:
+            for name, iteration in (("planning", 0), ("coding", 1), ("reviewing", 1)):
+                self.on_stage(name, iteration)
+            return sample_result()
+
+    class FakeOpencode:
+        def __init__(self, **kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> FakeOpencode:
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+    monkeypatch.setattr(workflow_module, "AsyncOpencode", FakeOpencode)
+    monkeypatch.setattr(workflow_module, "StreamingDevWorkflow", FakeWorkflow)
+    brain = OpencodeBrain(
+        model="opencode/hy4-flash-free",
+        workspace=tmp_path,
+        policy=ModelPolicy(local_model="qwen3.5:4b", daily_limit=1),
+        opencode_factory=lambda: FakeAI(),
+    )
+
+    await run_dev_workflow("first task", brain)
+    assert brain.policy.requests_today("opencode") >= 3
+
+    await run_dev_workflow("second task", brain)
+    assert seen_configs[-1].planner_model == "ollama/qwen3.5:4b"
 
 
 def test_filesystem_diff_captures_created_and_modified_files(tmp_path: Path) -> None:

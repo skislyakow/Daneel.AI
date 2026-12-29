@@ -47,9 +47,22 @@ MAX_SNAPSHOT_FILES = 300
 BLOCKING_SEVERITIES = frozenset({"critical", "major"})
 
 
+def _workflow_model(brain: OpencodeBrain) -> str:
+    """Respect the daily web limit and provider cooldowns before starting."""
+    policy = brain.policy
+    desired = brain._opencode_model()
+    provider = desired.partition("/")[0] if "/" in desired else policy.local_provider
+    if provider != policy.local_provider and (
+        policy.is_cooling(provider)
+        or policy.requests_today(provider) >= policy.daily_limit
+    ):
+        return f"{policy.local_provider}/{config.DEFAULT_MODEL}"
+    return desired
+
+
 def build_workflow_config(brain: OpencodeBrain) -> WorkflowConfig:
     """Keep the selected model across stages with local Ollama as final failover."""
-    model = brain._opencode_model()
+    model = _workflow_model(brain)
     return WorkflowConfig(
         planner_model=model,
         coder_model=model,
@@ -295,12 +308,19 @@ async def run_dev_workflow(
         config=brain.workflow_settings(),
         offline=brain.offline,
     )
+    cfg = workflow_config or build_workflow_config(brain)
+    model = cfg.planner_model or _workflow_model(brain)
+
+    def counted_stage(name: str, iteration: int) -> Any:
+        brain.policy.record_usage(model)
+        return on_stage(name, iteration) if on_stage is not None else None
+
     async with ai:
         workflow = StreamingDevWorkflow(
             ai,
             directory=brain.workspace,
-            config=workflow_config or build_workflow_config(brain),
-            on_stage=on_stage,
+            config=cfg,
+            on_stage=counted_stage,
             on_delta=on_delta,
             on_result=on_result,
         )

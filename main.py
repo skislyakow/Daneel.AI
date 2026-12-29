@@ -130,6 +130,12 @@ def main() -> None:
         default=None,
         help="agent mode: unrestricted Build or read-only Plan (overrides DANEEL_MODE)",
     )
+    parser.add_argument(
+        "--workflow-auto",
+        action="store_true",
+        default=None,
+        help="route every chat message through the workflow (overrides DANEEL_WORKFLOW_AUTO)",
+    )
     args = parser.parse_args()
 
     explicit_env = set(os.environ)
@@ -158,6 +164,8 @@ def main() -> None:
         remember.update(settings.model_mode.to_dict())
     if "DANEEL_MODE" in explicit_env:
         remember["mode"] = settings.mode
+    if "DANEEL_WORKFLOW_AUTO" in explicit_env:
+        remember["workflow_auto"] = settings.workflow_auto
     if args.lang:
         settings = settings.with_overrides(ui_language=resolve_ui_language(args.lang))
         remember["ui_language"] = settings.ui_language
@@ -180,6 +188,9 @@ def main() -> None:
     if args.mode:
         settings = settings.with_overrides(mode=args.mode)
         remember["mode"] = settings.mode
+    if args.workflow_auto:
+        settings = settings.with_overrides(workflow_auto=True)
+        remember["workflow_auto"] = True
     if any((args.model, args.think, args.router)):
         remember.update(settings.model_mode.to_dict())
     if remember:
@@ -249,6 +260,7 @@ def main() -> None:
             workspace=settings.workspace,
             model_mode=settings.model_mode,
             mode=settings.mode,
+            workflow_auto=settings.workflow_auto,
         ).run()
 
 

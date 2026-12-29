@@ -385,6 +385,7 @@ class DaneelApp(App[None]):
 
     TITLE = "Daneel.AI"
     NOTIFICATION_TIMEOUT = 2.0
+    ENABLE_COMMAND_PALETTE = False
     CSS = """
     Screen {
         background: $surface;
@@ -521,6 +522,7 @@ class DaneelApp(App[None]):
         workspace: Path | None = None,
         model_mode: ModelMode | None = None,
         mode: AgentMode | str | None = None,
+        workflow_auto: bool = False,
     ) -> None:
         super().__init__()
         self.conversation = conversation
@@ -545,6 +547,7 @@ class DaneelApp(App[None]):
             else "build"
         )
         self.mode: AgentMode = resolve_mode(mode if mode is not None else default_mode)
+        self.workflow_auto = workflow_auto
         self._started_at = time.monotonic()
         self._output_tokens = 0
         self._answer_seconds = 0.0
@@ -669,12 +672,13 @@ class DaneelApp(App[None]):
             )
             tps = f"{self._tok_s:.1f} tok/s" if self._tok_s is not None else "— tok/s"
             agent = self.conversation.active_agent.name
+            auto = f" · {t(self.lang, 'workflow_auto_label')}" if self.workflow_auto else ""
             self._mode_status.update(
                 Text.assemble(
                     (t(self.lang, f"mode_{self.mode}"), "bold"),
                     (
                         f" · {model} · {format_uptime(time.monotonic() - self._started_at)}"
-                        f" · {tps} · {agent}",
+                        f" · {tps} · {agent}{auto}",
                         "dim",
                     ),
                 )
@@ -696,6 +700,7 @@ class DaneelApp(App[None]):
         clear = t(self.lang, "clear_binding")
         toggle = t(self.lang, "toggle_binding")
         mode_binding = t(self.lang, "toggle_mode_binding")
+        workflow_binding = t(self.lang, "workflow_auto_binding")
         quit_text = t(self.lang, "quit_binding")
         # Cyrillic aliases match the same physical keys under the Russian layout.
         self._bindings.bind("ctrl+l", "clear", clear)
@@ -703,6 +708,12 @@ class DaneelApp(App[None]):
         self._bindings.bind("ctrl+t", "toggle_language", toggle)
         self._bindings.bind("ctrl+\u0435", "toggle_language", toggle)
         self._bindings.bind("tab", "toggle_mode", mode_binding, priority=True)
+        self._bindings.bind(
+            "ctrl+p", "toggle_workflow_auto", workflow_binding, priority=True
+        )
+        self._bindings.bind(
+            "ctrl+\u0437", "toggle_workflow_auto", workflow_binding, priority=True
+        )
         self._bindings.bind("ctrl+c", "quit", quit_text, priority=True)
         self._bindings.bind("ctrl+\u0441", "quit", quit_text, priority=True)
         self.refresh_bindings()
@@ -1208,6 +1219,13 @@ class DaneelApp(App[None]):
         if text.startswith("/"):
             await self.handle_command(text)
             return
+        if self.workflow_auto:
+            if self.mode == "plan":
+                self._toast(t(self.lang, "workflow_auto_plan_paused"))
+                await self.send(text)
+            else:
+                await self._run_workflow(text)
+            return
         await self.send(text)
 
     async def handle_command(self, text: str) -> None:
@@ -1297,11 +1315,16 @@ class DaneelApp(App[None]):
             else:
                 self._toast(t(self.lang, "usage_mode"), severity="warning")
         elif name == "workflow":
-            task = raw_argument.strip()
-            if not task or task.startswith("<"):
+            argument = raw_argument.strip()
+            lowered = argument.lower()
+            if lowered in {"auto", "on", "вкл", "включить"}:
+                self._set_workflow_auto(True)
+            elif lowered in {"off", "выкл", "выключить"}:
+                self._set_workflow_auto(False)
+            elif not argument or argument.startswith("<"):
                 self._toast(t(self.lang, "usage_workflow"), severity="warning")
             else:
-                await self._run_workflow(task)
+                await self._run_workflow(argument)
         elif name == "tools":
             self._show_tools_menu()
         elif name == "status":
@@ -1623,6 +1646,20 @@ class DaneelApp(App[None]):
         self._render_status()
         hint = "mode_build_hint" if self.mode == "build" else "mode_plan_hint"
         self._toast(t(self.lang, "mode_changed", mode=t(self.lang, hint)))
+        if self.mode == "plan" and self.workflow_auto:
+            self._toast(t(self.lang, "workflow_auto_plan_paused"))
+
+    def _set_workflow_auto(self, enabled: bool) -> None:
+        """Persist and announce the automatic workflow toggle."""
+        self.workflow_auto = enabled
+        self._remember(workflow_auto=enabled)
+        self._render_status()
+        key = "workflow_auto_on" if enabled else "workflow_auto_off"
+        self._toast(t(self.lang, key))
+
+    async def action_toggle_workflow_auto(self) -> None:
+        """Toggle automatic workflow routing with Ctrl+P / Ctrl+З."""
+        self._set_workflow_auto(not self.workflow_auto)
 
     async def action_toggle_mode(self) -> None:
         """Toggle Build / Plan mode with Tab, as in OpenCode."""

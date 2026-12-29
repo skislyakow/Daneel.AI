@@ -906,7 +906,10 @@ async def test_thinking_counter_and_answer_placeholder() -> None:
 
     async with app.run_test() as pilot:
         task = asyncio.create_task(app.send("привет"))
-        await asyncio.sleep(0.15)
+        for _ in range(20):
+            await pilot.pause(0.02)
+            if app.query(".thinking-summary"):
+                break
 
         status = app.query_one(".thinking-summary", Static)
         text = str(status.content)
@@ -1749,3 +1752,79 @@ async def test_workflow_reports_failure_in_chat(monkeypatch: pytest.MonkeyPatch)
         messages = [str(child.content) for child in app.query_one("#log").children]
         assert any("provider down" in item for item in messages)
         assert app.query_one("#prompt", PromptInput).disabled is False
+
+
+async def test_workflow_auto_toggle_routes_messages_and_shows_in_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    brain = OpencodeBrain(model="qwen3.5:4b", opencode_factory=lambda: None)
+    app = DaneelApp(Conversation(brain))
+    notices = capture_notifications(monkeypatch, app)
+    runs: list[str] = []
+
+    async def fake_workflow(task: str, client: Any, **kwargs: Any) -> Any:
+        runs.append(task)
+        result = sample_result()
+        for stage, payload in (
+            ("planning", result.plan),
+            ("coding", (result.diff, 1)),
+            ("reviewing", result.review),
+        ):
+            step = 0 if stage == "planning" else 1
+            await kwargs["on_stage"](stage, step)
+            await kwargs["on_delta"](stage, f"{stage} progress")
+            await kwargs["on_result"](stage, payload)
+        return result
+
+    monkeypatch.setattr(tui_module, "run_dev_workflow", fake_workflow)
+
+    async with app.run_test() as pilot:
+        assert "Workflow" not in str(app.query_one("#mode-status").content)
+        await pilot.press("ctrl+p")
+        await pilot.pause()
+        assert app.workflow_auto is True
+        assert "Workflow" in str(app.query_one("#mode-status").content)
+        assert any("Workflow auto enabled" in text for text in notices)
+
+        await pilot.press(*"создай файл")
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+        assert runs == ["создай файл"]
+
+        await pilot.press(*"/workflow off")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.workflow_auto is False
+        assert any("Workflow auto disabled" in text for text in notices)
+        assert "Workflow" not in str(app.query_one("#mode-status").content)
+
+        await pilot.press(*"/workflow auto")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.workflow_auto is True
+
+
+async def test_workflow_auto_paused_in_plan_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    http = mock_http()
+    app = DaneelApp(
+        Conversation(OllamaClient(client=http)), mode="plan", workflow_auto=True
+    )
+    notices = capture_notifications(monkeypatch, app)
+    runs: list[str] = []
+
+    async def fake_workflow(task: str, *args: Any, **kwargs: Any) -> Any:
+        runs.append(task)
+        return sample_result()
+
+    monkeypatch.setattr(tui_module, "run_dev_workflow", fake_workflow)
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"привет")
+        await pilot.press("enter")
+        await pilot.pause(0.2)
+        assert runs == []
+        assert any("paused in Plan mode" in text for text in notices)
+
+    await http.aclose()

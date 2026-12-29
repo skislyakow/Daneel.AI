@@ -30,6 +30,7 @@ DEFAULT_NUM_PREDICT = 512
 DEFAULT_TEMPERATURE = 0.4
 DEFAULT_KEEP_ALIVE = "30m"
 DEFAULT_BRAIN = "opencode"
+DEFAULT_WORKFLOW_AUTO = False
 AgentMode = Literal["build", "plan"]
 DEFAULT_MODE: AgentMode = "build"
 DEFAULT_WEB_DAILY_LIMIT = 50
@@ -179,6 +180,7 @@ class Preferences:
     theme: str = DEFAULT_THEME
     model_mode: ModelMode = field(default_factory=ModelMode)
     mode: AgentMode = DEFAULT_MODE
+    workflow_auto: bool = DEFAULT_WORKFLOW_AUTO
 
     @property
     def model(self) -> str:
@@ -211,6 +213,7 @@ class Preferences:
             theme=resolve_theme(theme if isinstance(theme, str) else None),
             model_mode=ModelMode.from_dict(data),
             mode=resolve_mode(data.get("mode") if isinstance(data.get("mode"), str) else None),
+            workflow_auto=_as_bool(data.get("workflow_auto"), DEFAULT_WORKFLOW_AUTO),
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -221,6 +224,7 @@ class Preferences:
             "theme": self.theme,
             **self.model_mode.to_dict(),
             "mode": self.mode,
+            "workflow_auto": self.workflow_auto,
         }
 
     def with_environment(self, environ: Mapping[str, str]) -> Preferences:
@@ -247,6 +251,11 @@ class Preferences:
                 if "DANEEL_MODE" in environ
                 else self.mode
             ),
+            workflow_auto=(
+                _as_bool(environ.get("DANEEL_WORKFLOW_AUTO"), DEFAULT_WORKFLOW_AUTO)
+                if "DANEEL_WORKFLOW_AUTO" in environ
+                else self.workflow_auto
+            ),
         )
 
     def with_overrides(
@@ -258,6 +267,7 @@ class Preferences:
         think: bool | None = None,
         auto_route: bool | None = None,
         mode: str | None = None,
+        workflow_auto: bool | None = None,
     ) -> Preferences:
         """Apply CLI or interface values over stored values."""
         return Preferences(
@@ -266,6 +276,9 @@ class Preferences:
             theme=resolve_theme(theme, self.theme) if theme else self.theme,
             model_mode=self.model_mode.with_overrides(model, think, auto_route),
             mode=resolve_mode(mode) if mode is not None else self.mode,
+            workflow_auto=(
+                self.workflow_auto if workflow_auto is None else workflow_auto
+            ),
         )
 
 
@@ -275,7 +288,13 @@ def environ_without_dotenv_overrides(
     """Let a saved /model choice outrank defaults from a local .env file."""
     if not has_saved_model:
         return dict(environ)
-    keys = {"DANEEL_MODEL", "DANEEL_THINK", "DANEEL_ROUTER", "DANEEL_MODE"}
+    keys = {
+        "DANEEL_MODEL",
+        "DANEEL_THINK",
+        "DANEEL_ROUTER",
+        "DANEEL_MODE",
+        "DANEEL_WORKFLOW_AUTO",
+    }
     return {
         key: value
         for key, value in environ.items()
@@ -340,6 +359,7 @@ class Settings:
     keep_alive: str = DEFAULT_KEEP_ALIVE
     brain: str = DEFAULT_BRAIN
     mode: AgentMode = DEFAULT_MODE
+    workflow_auto: bool = DEFAULT_WORKFLOW_AUTO
     web_daily_limit: int = DEFAULT_WEB_DAILY_LIMIT
 
     @property
@@ -384,6 +404,7 @@ class Settings:
             keep_alive=env.get("DANEEL_KEEP_ALIVE", DEFAULT_KEEP_ALIVE),
             brain=resolve_brain(env.get("DANEEL_BRAIN")),
             mode=prefs.mode,
+            workflow_auto=prefs.workflow_auto,
             web_daily_limit=int(
                 env.get("DANEEL_WEB_DAILY_LIMIT", str(DEFAULT_WEB_DAILY_LIMIT))
             ),
@@ -399,6 +420,7 @@ class Settings:
         auto_route: bool | None = None,
         brain: str | None = None,
         mode: str | None = None,
+        workflow_auto: bool | None = None,
     ) -> Settings:
         """Return a copy with CLI values overriding the environment."""
         return Settings(
@@ -417,5 +439,8 @@ class Settings:
             keep_alive=self.keep_alive,
             brain=resolve_brain(brain) if brain is not None else self.brain,
             mode=resolve_mode(mode) if mode is not None else self.mode,
+            workflow_auto=(
+                self.workflow_auto if workflow_auto is None else workflow_auto
+            ),
             web_daily_limit=self.web_daily_limit,
         )

@@ -154,6 +154,7 @@ def test_preferences_round_trip(tmp_path: Path) -> None:
         "think": True,
         "auto_route": False,
         "mode": "build",
+        "workflow_auto": False,
     }
     assert PreferencesStore.load(path).preferences == Preferences(
         ui_language="ru",
@@ -225,4 +226,17 @@ def test_agent_mode_resolves_and_persists(tmp_path: Path) -> None:
     assert (
         Settings.from_env({"DANEEL_MODE": "build"}, preferences=store.preferences).mode
         == "build"
+    )
+
+
+def test_workflow_auto_preference_and_env(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    store = PreferencesStore(path)
+    store.update(workflow_auto=True)
+    assert PreferencesStore.load(path).preferences.workflow_auto is True
+    assert Settings.from_env({}, preferences=store.preferences).workflow_auto is True
+    assert (
+        Settings.from_env({"DANEEL_WORKFLOW_AUTO": "0"}, preferences=store.preferences)
+        .workflow_auto
+        is False
     )
