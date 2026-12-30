@@ -1,4 +1,4 @@
-Status: ready-for-human
+Status: resolved
 Type: task
 
 # 16 — Ревью кода: /review (git diff и GitLab MR)
@@ -19,4 +19,5 @@ Type: task
 
 ## Проверка
 
-`uv run pytest -q` → 219 passed (`tests/test_review.py` + тесты TUI: палитра и парсинг, пустой дифф, ошибки токена/API, панель вердикта, история). Awaiting user eye-check.
+`uv run pytest -q` → 219 passed (`tests/test_review.py` + тесты TUI: палитра и парсинг, пустой дифф, ошибки токена/API, панель вердикта, история).
+- 2026-12-30 — пользователь уточнил способ использования и подтвердил публикацию: «тогда пока коммить и пуш в main». Тикет `resolved`, ветка влита fast-forward.
