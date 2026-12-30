@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from opencode import ReviewIssue, ReviewVerdict
 import pyperclip
 import pytest
 from rich.text import Text
@@ -26,6 +27,7 @@ from daneel.opencode_brain import OpencodeBrain
 from daneel.theme import available_themes
 from daneel.tools import FunctionTool, ToolRegistry
 from daneel.tools.filesystem import create_filesystem_tools
+from daneel.review import ReviewError, ReviewResult, ReviewScope
 from daneel.storage import SessionStore
 from daneel.tui import (
     DaneelApp,
@@ -1830,3 +1832,137 @@ async def test_workflow_auto_paused_in_plan_mode(
         assert any("paused in Plan mode" in text for text in notices)
 
     await http.aclose()
+
+
+async def test_review_command_palette_and_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    http = mock_http()
+    legacy_app = DaneelApp(Conversation(OllamaClient(client=http)))
+    legacy_notices = capture_notifications(monkeypatch, legacy_app)
+
+    async with legacy_app.run_test() as pilot:
+        await pilot.press(*"/review ")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert any("requires --brain opencode" in text for text in legacy_notices)
+    await http.aclose()
+
+    brain = OpencodeBrain(model="qwen3.5:4b", opencode_factory=lambda: None)
+    app = DaneelApp(Conversation(brain))
+    notices = capture_notifications(monkeypatch, app)
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"/review")
+        await pilot.press("enter")
+        await pilot.pause()
+        values = [entry.value for entry in app._choices]
+        assert "uncommitted" in values and "staged" in values
+
+        await pilot.press("escape")
+        await pilot.press("ctrl+u")
+        await pilot.press(*"/review base")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert any("Usage: /review base" in text for text in notices)
+
+        await pilot.press("ctrl+u")
+        await pilot.press(*"/review nonsense")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert any("Usage: /review [" in text for text in notices)
+
+
+async def test_review_renders_panel_and_saves_history(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    brain = OpencodeBrain(model="qwen3.5:4b", opencode_factory=lambda: None)
+    store = SessionStore(tmp_path / "review.sqlite3")
+    app = DaneelApp(Conversation(brain), store=store, workspace=tmp_path)
+    notices = capture_notifications(monkeypatch, app)
+    seen: list[str] = []
+
+    async def fake_review(argument: str, client: Any) -> ReviewResult:
+        seen.append(argument)
+        return ReviewResult(
+            scope=ReviewScope(
+                kind="uncommitted",
+                diff="+fixed",
+                source="uncommitted",
+                duration=12.0,
+                cost=0.0123,
+            ),
+            verdict=ReviewVerdict(
+                approved=False,
+                summary="Needs fix",
+                issues=[
+                    ReviewIssue(
+                        severity="critical",
+                        file="a.py",
+                        line=3,
+                        description="Bug",
+                        suggestion="Fix it",
+                    )
+                ],
+            ),
+        )
+
+    monkeypatch.setattr(tui_module, "run_code_review", fake_review)
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"/review ")
+        await pilot.press("enter")
+        await pilot.pause(0.2)
+
+        assert seen == [""]
+        panels = list(app.query(".review-panel"))
+        assert len(panels) == 1
+        text = str(panels[0].content)
+        assert "Needs fix" in text
+        assert "critical: 1" in text
+        assert "a.py:3" in text
+        assert "Fix it" in text
+        assert "0.0123" in text
+        assert any("Review finished" in notice for notice in notices)
+
+        sessions = store.list_sessions()
+        assert len(sessions) == 1
+        messages = store.load_messages(sessions[0].id)
+        assert [m.role for m in messages] == ["user", "assistant"]
+        assert "Needs fix" in messages[1].content
+
+    store.close()
+
+
+async def test_review_empty_diff_and_api_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    brain = OpencodeBrain(model="qwen3.5:4b", opencode_factory=lambda: None)
+    app = DaneelApp(Conversation(brain))
+    notices = capture_notifications(monkeypatch, app)
+    calls: list[str] = []
+
+    async def empty_review(argument: str, client: Any) -> ReviewResult:
+        calls.append(argument)
+        return ReviewResult(
+            scope=ReviewScope(kind="staged", diff="", source="staged")
+        )
+
+    monkeypatch.setattr(tui_module, "run_code_review", empty_review)
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"/review staged")
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+        assert calls == ["staged"]
+        assert list(app.query(".review-panel")) == []
+        assert any("Diff is empty" in text for text in notices)
+
+        async def failed_review(argument: str, client: Any) -> ReviewResult:
+            raise ReviewError("review_gitlab_no_token")
+
+        monkeypatch.setattr(tui_module, "run_code_review", failed_review)
+        await pilot.press(*"/review https://gitlab.com/g/p/-/merge_requests/42")
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+        assert any("GITLAB_TOKEN" in text for text in notices)

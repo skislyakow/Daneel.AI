@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import time
+from collections import Counter
 from pathlib import Path
 from typing import cast
 
@@ -35,6 +36,7 @@ from .core import (
 )
 from .mcp_tools import build_domain_bridge
 from .opencode_brain import OpencodeBrain
+from .review import ReviewError, ReviewResult, is_gitlab_mr_url, run_code_review
 from .router import ModelRouter
 from .i18n import (
     STRINGS,
@@ -152,6 +154,70 @@ def workflow_stage_panels(result: WorkflowResult, language: UILanguage) -> list[
         workflow_code_panel(result.diff, result.iterations, language),
         workflow_review_panel(result.review, result.approved, language),
     ]
+
+
+def review_panel(result: ReviewResult, language: UILanguage) -> Static:
+    """Build the bordered ReviewVerdict panel with severity counts and issues."""
+    scope = result.scope
+    verdict = result.verdict
+    counts = Counter(issue.severity for issue in verdict.issues)
+    approved = verdict.approved or not any(
+        issue.severity in ("critical", "major") for issue in verdict.issues
+    )
+    body = Text()
+    body.append(t(language, "review_title", source=scope.source) + "\n", style="bold")
+    body.append(
+        t(language, "review_approved" if approved else "review_changes_required") + "\n",
+        style="bold green" if approved else "bold red",
+    )
+    body.append(
+        t(
+            language,
+            "review_counts",
+            critical=counts["critical"],
+            major=counts["major"],
+            minor=counts["minor"],
+        )
+        + "\n",
+        style="dim",
+    )
+    body.append(
+        t(language, "review_meta", duration=format_uptime(scope.duration), cost=scope.cost)
+        + "\n",
+        style="dim",
+    )
+    if scope.title:
+        body.append(scope.title + "\n", style="bold")
+    if verdict.summary:
+        body.append(verdict.summary + "\n")
+    if verdict.issues:
+        body.append(t(language, "review_issues") + "\n", style="bold")
+        for issue in verdict.issues:
+            location = f"{issue.file}:{issue.line}" if issue.line else issue.file
+            style = (
+                "red"
+                if issue.severity == "critical"
+                else "yellow"
+                if issue.severity == "major"
+                else "dim"
+            )
+            body.append(
+                t(
+                    language,
+                    "review_issue_line",
+                    severity=issue.severity,
+                    location=location,
+                    description=issue.description,
+                )
+                + "\n",
+                style=style,
+            )
+            if issue.suggestion:
+                body.append(
+                    "  " + t(language, "review_suggestion", text=issue.suggestion) + "\n",
+                    style="dim",
+                )
+    return Static(body, classes="workflow-panel workflow-review review-panel")
 
 
 def safe_export_name(title: str, session_id: int) -> str:
@@ -1006,6 +1072,11 @@ class DaneelApp(App[None]):
             return self._model_choices or []
         if command.choices == "search":
             return self._search_choices
+        if command.choices == "review":
+            return [
+                MenuEntry("uncommitted", t(self.lang, "review_arg_uncommitted")),
+                MenuEntry("staged", t(self.lang, "review_arg_staged")),
+            ]
         return [
             MenuEntry(choice.value, t(self.lang, choice.label_key))
             for choice in (command.choices or ())
@@ -1329,6 +1400,8 @@ class DaneelApp(App[None]):
                 self._toast(t(self.lang, "usage_workflow"), severity="warning")
             else:
                 await self._run_workflow(argument)
+        elif name == "review":
+            await self._run_review(raw_argument.strip())
         elif name == "tools":
             self._show_tools_menu()
         elif name == "status":
@@ -1638,6 +1711,95 @@ class DaneelApp(App[None]):
                 log.scroll_end(animate=False)
             else:
                 self._toast(t(self.lang, "latest_ready"))
+            prompt.focus()
+
+    async def _run_review(self, argument: str) -> None:
+        """Run a git/GitLab code review and render the verdict panel."""
+        brain = self.conversation.client
+        if not isinstance(brain, OpencodeBrain):
+            self._toast(t(self.lang, "review_requires_opencode"), severity="warning")
+            return
+        parts = argument.split()
+        kind = parts[0].lower() if parts else "uncommitted"
+        if kind not in {"uncommitted", "staged", "base"} and not is_gitlab_mr_url(argument):
+            self._toast(t(self.lang, "usage_review"), severity="warning")
+            return
+        if kind == "base" and len(parts) < 2:
+            self._toast(t(self.lang, "usage_review_base"), severity="warning")
+            return
+
+        prompt = self.query_one("#prompt", PromptInput)
+        log = self.query_one("#log", VerticalScroll)
+        self._busy = True
+        prompt.disabled = True
+        self._follow_output = True
+        self._workflow_phase = t(self.lang, "workflow_phase_reviewing")
+        start_len = len(self.conversation.messages)
+        command_text = f"/review {argument}".strip()
+
+        await log.mount(Static(escape(command_text), classes="message user"))
+        status = Static("", classes="thinking-summary")
+        await log.mount(status)
+        self._start_thinking(status)
+        log.scroll_end(animate=False)
+
+        try:
+            result = await run_code_review(argument, brain)
+            if not result.scope.diff.strip():
+                self._toast(t(self.lang, "review_empty_diff"), severity="warning")
+            else:
+                panel = review_panel(result, self.lang)
+                await log.mount(panel)
+                text = str(panel.content.plain)
+                self._transcript.append(text)
+                self._last_answer = text
+                self.conversation.messages.append(ChatMessage("user", command_text))
+                self.conversation.messages.append(ChatMessage("assistant", text))
+                if self.current_session_id is None:
+                    self.current_session_id = self.store.create_session(
+                        command_text[:40],
+                        model=brain.model,
+                        reply_mode=self.reply_language,
+                    )
+                self.store.append_messages(
+                    self.current_session_id,
+                    self.conversation.messages[start_len:],
+                )
+                self._toast(
+                    t(
+                        self.lang,
+                        "review_done",
+                        approved=str(
+                            result.verdict.approved
+                            or not any(
+                                issue.severity in ("critical", "major")
+                                for issue in result.verdict.issues
+                            )
+                        ).lower(),
+                    )
+                )
+        except ReviewError as exc:
+            key = exc.message_key if exc.message_key in STRINGS[self.lang] else "review_failed"
+            self._toast(t(self.lang, key, detail=exc.detail), severity="error")
+        except Exception as exc:  # noqa: BLE001 - report unexpected failures in UI
+            self._toast(t(self.lang, "review_failed", detail=str(exc)), severity="error")
+        finally:
+            self._busy = False
+            prompt.disabled = False
+            elapsed = self._stop_thinking()
+            status.update(
+                t(
+                    self.lang,
+                    "workflow_summary",
+                    phase=self._workflow_phase,
+                    model=brain.model,
+                    duration=format_duration(elapsed),
+                )
+            )
+            self._workflow_phase = None
+            self._render_status()
+            if self._follow_output:
+                log.scroll_end(animate=False)
             prompt.focus()
 
     def _set_mode(self, mode: AgentMode | str) -> None:
