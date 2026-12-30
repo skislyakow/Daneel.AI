@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-ChoiceSource = Literal["themes", "sessions", "models", "search", "review"]
+ChoiceSource = Literal["themes", "sessions", "models", "search", "review", "profile"]
 """Dynamic menus resolved by the interface when the command is opened."""
 
 
@@ -89,6 +89,13 @@ COMMANDS: tuple[Command, ...] = (
     Command("latest", "", "help_latest"),
     Command("workflow", "<task>", "help_workflow"),
     Command("review", "[uncommitted|staged|base <branch>|<mr_url>]", "help_review", "review"),
+    Command("profile", "<name>", "help_profile", "profile"),
+    Command(
+        "plugins",
+        "reload",
+        "help_plugins",
+        (Choice("reload", "plugins_reload"),),
+    ),
     Command("tools", "", "help_tools"),
     Command("status", "", "help_status"),
     Command("clear", "", "help_clear"),

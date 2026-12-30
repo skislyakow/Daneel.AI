@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 from .mcp_tools import build_domain_bridge
 from .storage import SessionStore
@@ -32,7 +33,7 @@ def main() -> None:
             try:
                 request = json.loads(raw)
             except json.JSONDecodeError:
-                response = {
+                response: Any = {
                     "jsonrpc": "2.0",
                     "id": None,
                     "error": {"code": -32700, "message": "Parse error"},

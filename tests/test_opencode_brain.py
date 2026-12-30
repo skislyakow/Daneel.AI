@@ -5,7 +5,7 @@ from opencode import OpencodeError
 
 from daneel import config, opencode_brain
 from daneel.config import DEFAULT_BRAIN, HEAVY_MODEL, LIGHT_MODEL, resolve_brain
-from daneel.core import Conversation, Message, OllamaClient, OllamaError, TextChunk, ToolResultEvent
+from daneel.core import Conversation, Message, OllamaClient, TextChunk, ToolResultEvent
 from daneel.opencode_brain import OpencodeBrain, _ollama_v1
 
 
@@ -106,7 +106,7 @@ class FakeOpendcode:
         self.entered = True
         return self
 
-    async def __aexit__(self, *args: Any) -> None:
+    async def __aexit__(self, *args: object) -> None:
         self.exited = True
 
     async def create_session(

@@ -4,15 +4,16 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from opencode import ReviewIssue, ReviewVerdict
 import pyperclip
 import pytest
+from opencode import ReviewIssue, ReviewVerdict
 from rich.text import Text
-from textual.events import MouseScrollUp
 from textual.containers import VerticalScroll
+from textual.events import MouseScrollUp
 from textual.widgets import OptionList, Static
 
-from daneel import clipboard, tui as tui_module
+from daneel import clipboard
+from daneel import tui as tui_module
 from daneel.commands import COMMANDS
 from daneel.config import (
     HEAVY_MODEL,
@@ -24,15 +25,16 @@ from daneel.config import (
 from daneel.core import Conversation, Message, OllamaClient
 from daneel.i18n import STRINGS, build_system_prompt
 from daneel.opencode_brain import OpencodeBrain
+from daneel.plugins import PluginManager
+from daneel.review import ReviewError, ReviewResult, ReviewScope
+from daneel.storage import SessionStore
 from daneel.theme import available_themes
 from daneel.tools import FunctionTool, ToolRegistry
 from daneel.tools.filesystem import create_filesystem_tools
-from daneel.review import ReviewError, ReviewResult, ReviewScope
-from daneel.storage import SessionStore
 from daneel.tui import (
+    SPINNER_FRAMES,
     DaneelApp,
     PromptInput,
-    SPINNER_FRAMES,
     safe_export_name,
 )
 from tests.test_workflow import sample_result
@@ -304,7 +306,7 @@ async def test_tui_runs_filesystem_tool_without_confirmation(tmp_path: Path) -> 
     )
     app = DaneelApp(conversation)
 
-    async with app.run_test() as pilot:
+    async with app.run_test():
         send_task = asyncio.create_task(app.send("read the file"))
         await send_task
 
@@ -1966,3 +1968,78 @@ async def test_review_empty_diff_and_api_error(
         await pilot.press("enter")
         await pilot.pause(0.1)
         assert any("GITLAB_TOKEN" in text for text in notices)
+
+
+async def test_profile_palette_and_switch(monkeypatch: pytest.MonkeyPatch) -> None:
+    brain = OpencodeBrain(model="qwen3.5:4b", opencode_factory=lambda: None)
+    app = DaneelApp(Conversation(brain))
+    notices = capture_notifications(monkeypatch, app)
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"/profile")
+        await pilot.press("enter")
+        await pilot.pause()
+        values = [entry.value for entry in app._choices]
+        assert "general" in values and "python-backend" in values and "corp" in values
+
+        await pilot.press("escape")
+        await pilot.press("ctrl+u")
+        await pilot.press(*"/profile python-backend")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.profile == "python-backend"
+        assert brain.agent == "python-backend"
+        assert any("Profile: python-backend" in text for text in notices)
+
+        await pilot.press("ctrl+u")
+        await pilot.press(*"/profile unknown-role")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert any("Unknown profile" in text for text in notices)
+        assert app.profile == "python-backend"
+
+
+async def test_plugins_reload_registers_tools(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from opencode import MCPToolBridge
+
+    from daneel.agents.home import create_home_tools
+    from daneel.mcp_tools import register_tool
+
+    bridge = MCPToolBridge("daneel")
+    for tool in create_home_tools(SessionStore(":memory:")):
+        register_tool(bridge, tool)
+    manager = PluginManager(tmp_path / "plugins")
+    manager.ensure_dir()
+    (manager.directory / "hello.py").write_text(
+        "from daneel.plugins import daneel_tool\n\n"
+        "@daneel_tool\ndef hello_plugin() -> str:\n"
+        "    return 'hi'\n",
+        encoding="utf-8",
+    )
+    brain = OpencodeBrain(
+        model="qwen3.5:4b", mcp_bridge=bridge, opencode_factory=lambda: None
+    )
+    app = DaneelApp(Conversation(brain), plugin_manager=manager)
+    notices = capture_notifications(monkeypatch, app)
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"/plugins reload")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert "hello_plugin" in manager.collect_tools()
+        assert any("Plugins reloaded: 1 tools" in text for text in notices)
+
+        (manager.directory / "hello.py").write_text(
+            "from daneel.plugins import daneel_tool\n\n"
+            "@daneel_tool\ndef hello_v2() -> str:\n"
+            "    return 'hi2'\n",
+            encoding="utf-8",
+        )
+        await pilot.press("ctrl+u")
+        await pilot.press(*"/plugins reload")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert "hello_v2" in manager.collect_tools()
+        assert "hello_plugin" not in manager.collect_tools()

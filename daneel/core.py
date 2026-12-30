@@ -270,7 +270,7 @@ class Conversation:
 
     def __init__(
         self,
-        client: OllamaClient | None = None,
+        client: Any = None,
         *,
         tools: ToolRegistry | None = None,
         confirm: Confirm | None = None,

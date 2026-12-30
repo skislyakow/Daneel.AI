@@ -1,4 +1,4 @@
-from daneel.agents import CORP_AGENT, DaneelRouter, GENERAL_AGENT, HOME_AGENT
+from daneel.agents import CORP_AGENT, GENERAL_AGENT, HOME_AGENT, DaneelRouter
 from daneel.config import HEAVY_MODEL
 from daneel.core import Conversation, OllamaClient
 

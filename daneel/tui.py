@@ -6,8 +6,9 @@ import re
 import time
 from collections import Counter
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
+from opencode import WorkflowResult
 from rich.markup import escape
 from rich.style import Style as RichStyle
 from rich.text import Text
@@ -19,7 +20,6 @@ from textual.message import Message
 from textual.notifications import SeverityLevel
 from textual.screen import ModalScreen
 from textual.timer import Timer
-from opencode import WorkflowResult
 from textual.widgets import Button, OptionList, Static, TextArea
 from textual.widgets._option_list import Option
 
@@ -29,15 +29,11 @@ from .config import AgentMode, ModelMode, PreferencesStore, resolve_mode
 from .confirmation import install_confirmation, render_arguments
 from .core import (
     Conversation,
-    Message as ChatMessage,
     OllamaError,
     TextChunk,
     ToolResultEvent,
 )
-from .mcp_tools import build_domain_bridge
-from .opencode_brain import OpencodeBrain
-from .review import ReviewError, ReviewResult, is_gitlab_mr_url, run_code_review
-from .router import ModelRouter
+from .core import Message as ChatMessage
 from .i18n import (
     STRINGS,
     ReplyLanguage,
@@ -49,6 +45,17 @@ from .i18n import (
     resolve_think_argument,
     t,
 )
+from .mcp_tools import build_domain_bridge
+from .opencode_brain import OpencodeBrain
+from .plugins import PluginManager
+from .profiles import (
+    DEFAULT_PROFILE,
+    available_profiles,
+    load_profiles,
+    resolve_profile,
+)
+from .review import ReviewError, ReviewResult, is_gitlab_mr_url, run_code_review
+from .router import ModelRouter
 from .storage import SessionStore
 from .theme import available_themes, register_themes
 from .tools import Arguments
@@ -284,7 +291,7 @@ class PromptInput(TextArea):
     @on(events.Key)
     async def handle_keys(self, event: events.Key) -> None:
         """Navigate the menu, or submit the input when no menu is active."""
-        app = self.app
+        app = cast("DaneelApp", self.app)
         if event.key in ("up", "down") and getattr(app, "has_suggestions", False):
             event.stop()
             event.prevent_default()
@@ -589,6 +596,8 @@ class DaneelApp(App[None]):
         model_mode: ModelMode | None = None,
         mode: AgentMode | str | None = None,
         workflow_auto: bool = False,
+        profile: str = DEFAULT_PROFILE,
+        plugin_manager: PluginManager | None = None,
     ) -> None:
         super().__init__()
         self.conversation = conversation
@@ -614,6 +623,8 @@ class DaneelApp(App[None]):
         )
         self.mode: AgentMode = resolve_mode(mode if mode is not None else default_mode)
         self.workflow_auto = workflow_auto
+        self.profile = resolve_profile(profile)
+        self.plugin_manager = plugin_manager
         self._started_at = time.monotonic()
         self._output_tokens = 0
         self._answer_seconds = 0.0
@@ -622,7 +633,7 @@ class DaneelApp(App[None]):
         self._mode_status: Static | None = None
         self._transcript: list[str] = []
         self._last_answer: str | None = None
-        self._suggestions: list[Command] = []
+        self._suggestions: list[Any] = []
         self._choices: list[MenuEntry] = []
         self._search_choices: list[MenuEntry] = []
         self._active_command: Command | None = None
@@ -673,7 +684,9 @@ class DaneelApp(App[None]):
         self._apply_language()
         if isinstance(self.conversation.client, OpencodeBrain):
             self.conversation.client.set_mode(self.mode)
+            self.conversation.client.set_profile(self.profile)
             self.conversation.client.confirm = self.confirm_opencode_permission
+            self._sync_plugins()
         else:
             install_confirmation(self.conversation, self.confirm_tool_call)
         self.query_one("#prompt", PromptInput).focus()
@@ -884,7 +897,6 @@ class DaneelApp(App[None]):
 
     def _command_rows(self) -> list[tuple[str, str, str, str | None]]:
         """Build the two-column command list shown when `/` is typed."""
-        width = max(len(f"/{command.name}") for command in COMMANDS)
         return [
             (
                 f"cmd-{command.name}",
@@ -985,17 +997,19 @@ class DaneelApp(App[None]):
 
     def _show_tools_menu(self) -> None:
         """List tools available in the active runtime and their permission mode."""
-        if isinstance(self.conversation.client, OpencodeBrain):
-            bridge = build_domain_bridge(self.store, self.workspace)
-            result = bridge.dispatch(
-                {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        client = self.conversation.client
+        if isinstance(client, OpencodeBrain):
+            bridge = client.mcp_bridge or build_domain_bridge(self.store, self.workspace)
+            result = cast(
+                "dict[str, Any]",
+                bridge.dispatch({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
             )
             rows = []
             for tool in result["result"]["tools"]:
                 mode = t(
                     self.lang,
                     "status_confirmed"
-                    if self.conversation.client.permissions.get(tool["name"], "allow")
+                    if client.permissions.get(tool["name"], "allow")
                     == "ask"
                     else "status_immediate",
                 )
@@ -1077,6 +1091,8 @@ class DaneelApp(App[None]):
                 MenuEntry("uncommitted", t(self.lang, "review_arg_uncommitted")),
                 MenuEntry("staged", t(self.lang, "review_arg_staged")),
             ]
+        if command.choices == "profile":
+            return [MenuEntry(name, name) for name in available_profiles()]
         return [
             MenuEntry(choice.value, t(self.lang, choice.label_key))
             for choice in (command.choices or ())
@@ -1132,11 +1148,11 @@ class DaneelApp(App[None]):
         if not text.startswith("/") or " " in text:
             self._hide_suggestions()
             return
-        matches = matching_commands(text)
-        if not matches:
+        commands = matching_commands(text)
+        if not commands:
             self._hide_suggestions()
             return
-        self._suggestions = matches
+        self._suggestions = commands
         self._render_menu(
             [
                 (
@@ -1145,7 +1161,7 @@ class DaneelApp(App[None]):
                     t(self.lang, command.description_key),
                     None,
                 )
-                for command in matches
+                for command in commands
             ]
         )
 
@@ -1173,7 +1189,7 @@ class DaneelApp(App[None]):
         if not self._suggestions:
             return False
         option_list = self._suggestion_list()
-        command = self._suggestions[option_list.highlighted or 0]
+        command = cast("Command", self._suggestions[option_list.highlighted or 0])
         prompt = self.query_one("#prompt", PromptInput)
         if command.choices is None:
             self._hide_suggestions()
@@ -1294,6 +1310,7 @@ class DaneelApp(App[None]):
         if text.startswith("/"):
             await self.handle_command(text)
             return
+        self._sync_plugins()
         if self.workflow_auto:
             if self.mode == "plan":
                 self._toast(t(self.lang, "workflow_auto_plan_paused"))
@@ -1322,8 +1339,10 @@ class DaneelApp(App[None]):
                 self._toast(t(self.lang, "usage_lang"), severity="warning")
         elif name == "reply":
             if argument in {"auto", "en", "ru"}:
-                self.reply_language = cast(ReplyLanguage, argument)
-                self.conversation.client.system_prompt = build_system_prompt(argument)
+                self.reply_language = cast("ReplyLanguage", argument)
+                self.conversation.client.system_prompt = build_system_prompt(
+                    self.reply_language
+                )
                 self._remember(reply_language=argument)
                 self._toast(
                     t(self.lang, "reply_changed", language=argument.upper())
@@ -1399,9 +1418,26 @@ class DaneelApp(App[None]):
             elif not argument or argument.startswith("<"):
                 self._toast(t(self.lang, "usage_workflow"), severity="warning")
             else:
+                self._sync_plugins()
                 await self._run_workflow(argument)
         elif name == "review":
+            self._sync_plugins()
             await self._run_review(raw_argument.strip())
+        elif name == "profile":
+            argument = raw_argument.strip()
+            if argument:
+                self._set_profile(argument)
+            else:
+                await self.show_menu("profile")
+        elif name == "plugins":
+            if argument != "reload":
+                self._toast(t(self.lang, "usage_plugins"), severity="warning")
+            elif self.plugin_manager is None:
+                self._toast(t(self.lang, "plugins_unavailable"), severity="warning")
+            else:
+                self._sync_plugins(force=True)
+                count = len(self.plugin_manager._tools)
+                self._toast(t(self.lang, "plugins_reloaded", count=count))
         elif name == "tools":
             self._show_tools_menu()
         elif name == "status":
@@ -1605,11 +1641,14 @@ class DaneelApp(App[None]):
         log.scroll_end(animate=False)
 
         def render_live(stage: str, step: int = 0) -> None:
+            live = self._workflow_live
+            if live is None:
+                return
             header = t(self.lang, f"workflow_phase_{stage}")
             if step:
                 header += f" · {step}"
             tail = self._workflow_live_text.get(stage, "")[-1200:]
-            self._workflow_live.update(Text.assemble((header + "\n", "bold"), (tail, "dim")))
+            live.update(Text.assemble((header + "\n", "bold"), (tail, "dim")))
             if self._follow_output:
                 log.scroll_end(animate=False)
 
@@ -1630,7 +1669,7 @@ class DaneelApp(App[None]):
 
         async def mount_panel(panel: Static) -> None:
             await log.mount(panel)
-            panel_texts.append(str(panel.content.plain))
+            panel_texts.append(str(panel.content))
             if self._follow_output:
                 log.scroll_end(animate=False)
 
@@ -1750,7 +1789,7 @@ class DaneelApp(App[None]):
             else:
                 panel = review_panel(result, self.lang)
                 await log.mount(panel)
-                text = str(panel.content.plain)
+                text = str(panel.content)
                 self._transcript.append(text)
                 self._last_answer = text
                 self.conversation.messages.append(ChatMessage("user", command_text))
@@ -1822,6 +1861,30 @@ class DaneelApp(App[None]):
         self._render_status()
         key = "workflow_auto_on" if enabled else "workflow_auto_off"
         self._toast(t(self.lang, key))
+
+    def _sync_plugins(self, *, force: bool = False) -> None:
+        """Hot-reload user plugins into the live MCP bridge before a request."""
+        client = self.conversation.client
+        if self.plugin_manager is None or not isinstance(client, OpencodeBrain):
+            return
+        if client.mcp_bridge is None:
+            return
+        errors = self.plugin_manager.sync_bridge(client.mcp_bridge, force=force)
+        for detail in errors:
+            self._toast(t(self.lang, "plugins_error", detail=detail), severity="warning")
+
+    def _set_profile(self, name: str) -> None:
+        """Switch the default agent profile without writing to the workspace."""
+        if name not in load_profiles():
+            self._toast(t(self.lang, "profile_unknown", name=name), severity="warning")
+            return
+        self.profile = name
+        client = self.conversation.client
+        if isinstance(client, OpencodeBrain):
+            client.set_profile(name)
+        self._remember(profile=name)
+        self._render_status()
+        self._toast(t(self.lang, "profile_changed", name=name))
 
     async def action_toggle_workflow_auto(self) -> None:
         """Toggle automatic workflow routing with Ctrl+P / Ctrl+З."""

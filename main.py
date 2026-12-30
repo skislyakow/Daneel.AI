@@ -14,7 +14,6 @@ from daneel.agents import DaneelRouter
 from daneel.agents.corp import create_corp_tools
 from daneel.agents.home import create_home_tools
 from daneel.cli import cli_confirmation, cli_plan_notice
-from daneel.confirmation import install_confirmation
 from daneel.config import (
     PreferencesStore,
     Settings,
@@ -22,6 +21,7 @@ from daneel.config import (
     load_env_file,
     resolve_brain,
 )
+from daneel.confirmation import install_confirmation
 from daneel.core import Conversation, OllamaClient, OllamaError
 from daneel.i18n import (
     UILanguage,
@@ -29,6 +29,9 @@ from daneel.i18n import (
     resolve_ui_language,
     t,
 )
+from daneel.mcp_tools import build_domain_bridge
+from daneel.plugins import PluginManager
+from daneel.profiles import resolve_profile
 from daneel.storage import SessionStore
 from daneel.tools import ToolRegistry
 from daneel.tools.filesystem import create_filesystem_tools, create_write_tools
@@ -131,6 +134,11 @@ def main() -> None:
         help="agent mode: unrestricted Build or read-only Plan (overrides DANEEL_MODE)",
     )
     parser.add_argument(
+        "--profile",
+        default=None,
+        help="default agent profile (overrides DANEEL_PROFILE)",
+    )
+    parser.add_argument(
         "--workflow-auto",
         action="store_true",
         default=None,
@@ -166,6 +174,8 @@ def main() -> None:
         remember["mode"] = settings.mode
     if "DANEEL_WORKFLOW_AUTO" in explicit_env:
         remember["workflow_auto"] = settings.workflow_auto
+    if "DANEEL_PROFILE" in explicit_env:
+        remember["profile"] = settings.profile
     if args.lang:
         settings = settings.with_overrides(ui_language=resolve_ui_language(args.lang))
         remember["ui_language"] = settings.ui_language
@@ -191,6 +201,9 @@ def main() -> None:
     if args.workflow_auto:
         settings = settings.with_overrides(workflow_auto=True)
         remember["workflow_auto"] = True
+    if args.profile:
+        settings = settings.with_overrides(profile=resolve_profile(args.profile))
+        remember["profile"] = settings.profile
     if any((args.model, args.think, args.router)):
         remember.update(settings.model_mode.to_dict())
     if remember:
@@ -205,29 +218,32 @@ def main() -> None:
         tools.extend(create_filesystem_tools(settings.workspace))
     if settings.enable_write_tools:
         tools.extend(create_write_tools(settings.workspace))
+    plugin_manager: PluginManager | None = None
     if settings.brain == "opencode":
         from daneel.model_policy import ModelPolicy
         from daneel.opencode_brain import OpencodeBrain
 
-        mcp_command = [
-            sys.executable,
-            "-m",
-            "daneel.mcp_stdio",
-            str(settings.session_db),
-            str(settings.workspace),
-        ]
+        plugin_manager = PluginManager()
+        plugin_manager.ensure_dir()
+        bridge = build_domain_bridge(
+            store,
+            settings.workspace,
+            enable_write_tools=settings.enable_write_tools,
+            plugin_tools=plugin_manager.collect_tools(),
+        )
         client: OllamaClient | OpencodeBrain = OpencodeBrain(
             model=settings.model,
             workspace=settings.workspace,
             ollama_base_url=settings.base_url,
             mode=settings.mode,
+            profile=settings.profile,
             policy=ModelPolicy(
                 local_model=settings.model,
                 store=store,
                 daily_limit=settings.web_daily_limit,
             ),
             confirm=cli_plan_notice(settings.ui_language),
-            mcp_command=mcp_command,
+            mcp_bridge=bridge,
         )
     else:
         client = OllamaClient.from_settings(settings)
@@ -261,6 +277,8 @@ def main() -> None:
             model_mode=settings.model_mode,
             mode=settings.mode,
             workflow_auto=settings.workflow_auto,
+            profile=settings.profile,
+            plugin_manager=plugin_manager,
         ).run()
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from .base import Confirm, Tool, ToolDenied, ToolNotFoundError
@@ -10,7 +11,7 @@ from .base import Confirm, Tool, ToolDenied, ToolNotFoundError
 class ToolRegistry:
     """Collects tools, builds their API schema, and executes confirmed calls."""
 
-    def __init__(self, tools: list[Tool] | None = None) -> None:
+    def __init__(self, tools: Sequence[Tool] | None = None) -> None:
         self._tools: dict[str, Tool] = {}
         for tool in tools or []:
             self.register(tool)

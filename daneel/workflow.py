@@ -12,7 +12,6 @@ from opencode import (
     AsyncDevWorkflow,
     AsyncOpencode,
     ImplementationPlan,
-    PlanStep,
     ReviewIssue,
     ReviewVerdict,
     ToolExecutor,
@@ -307,6 +306,7 @@ async def run_dev_workflow(
         directory=str(brain.workspace),
         config=brain.workflow_settings(),
         offline=brain.offline,
+        mcp_servers={"daneel": brain.mcp_bridge} if brain.mcp_bridge else None,
     )
     cfg = workflow_config or build_workflow_config(brain)
     model = cfg.planner_model or _workflow_model(brain)

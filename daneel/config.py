@@ -7,7 +7,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from platformdirs import user_config_dir, user_data_dir
 
@@ -33,6 +33,7 @@ DEFAULT_BRAIN = "opencode"
 DEFAULT_WORKFLOW_AUTO = False
 AgentMode = Literal["build", "plan"]
 DEFAULT_MODE: AgentMode = "build"
+DEFAULT_PROFILE = "general"
 DEFAULT_WEB_DAILY_LIMIT = 50
 DB_FILENAME = "sessions.sqlite3"
 PREFERENCES_FILENAME = "settings.json"
@@ -45,9 +46,14 @@ def default_db_path() -> Path:
     return Path(user_data_dir("daneel", appauthor="Daneel.AI")) / DB_FILENAME
 
 
+def default_user_config_dir() -> Path:
+    """Return the platform-specific user config directory for Daneel."""
+    return Path(user_config_dir("daneel", appauthor="Daneel.AI"))
+
+
 def default_preferences_path() -> Path:
     """Return the platform-specific location of the preferences file."""
-    return Path(user_config_dir("daneel", appauthor="Daneel.AI")) / PREFERENCES_FILENAME
+    return default_user_config_dir() / PREFERENCES_FILENAME
 
 
 def project_env_path() -> Path:
@@ -181,6 +187,7 @@ class Preferences:
     model_mode: ModelMode = field(default_factory=ModelMode)
     mode: AgentMode = DEFAULT_MODE
     workflow_auto: bool = DEFAULT_WORKFLOW_AUTO
+    profile: str = DEFAULT_PROFILE
 
     @property
     def model(self) -> str:
@@ -214,6 +221,11 @@ class Preferences:
             model_mode=ModelMode.from_dict(data),
             mode=resolve_mode(data.get("mode") if isinstance(data.get("mode"), str) else None),
             workflow_auto=_as_bool(data.get("workflow_auto"), DEFAULT_WORKFLOW_AUTO),
+            profile=(
+                str(data.get("profile")).strip()
+                if isinstance(data.get("profile"), str) and str(data.get("profile")).strip()
+                else DEFAULT_PROFILE
+            ),
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -225,6 +237,7 @@ class Preferences:
             **self.model_mode.to_dict(),
             "mode": self.mode,
             "workflow_auto": self.workflow_auto,
+            "profile": self.profile,
         }
 
     def with_environment(self, environ: Mapping[str, str]) -> Preferences:
@@ -256,6 +269,11 @@ class Preferences:
                 if "DANEEL_WORKFLOW_AUTO" in environ
                 else self.workflow_auto
             ),
+            profile=(
+                environ.get("DANEEL_PROFILE", "").strip() or self.profile
+                if "DANEEL_PROFILE" in environ
+                else self.profile
+            ),
         )
 
     def with_overrides(
@@ -268,6 +286,7 @@ class Preferences:
         auto_route: bool | None = None,
         mode: str | None = None,
         workflow_auto: bool | None = None,
+        profile: str | None = None,
     ) -> Preferences:
         """Apply CLI or interface values over stored values."""
         return Preferences(
@@ -279,6 +298,7 @@ class Preferences:
             workflow_auto=(
                 self.workflow_auto if workflow_auto is None else workflow_auto
             ),
+            profile=profile.strip() if profile and profile.strip() else self.profile,
         )
 
 
@@ -294,6 +314,7 @@ def environ_without_dotenv_overrides(
         "DANEEL_ROUTER",
         "DANEEL_MODE",
         "DANEEL_WORKFLOW_AUTO",
+        "DANEEL_PROFILE",
     }
     return {
         key: value
@@ -324,7 +345,7 @@ class PreferencesStore:
             has_saved_model=isinstance(data, dict) and "model" in data,
         )
 
-    def update(self, **changes: object) -> None:
+    def update(self, **changes: Any) -> None:
         """Merge changes and write them to disk."""
         self.preferences = self.preferences.with_overrides(**changes)
         self.save()
@@ -360,6 +381,7 @@ class Settings:
     brain: str = DEFAULT_BRAIN
     mode: AgentMode = DEFAULT_MODE
     workflow_auto: bool = DEFAULT_WORKFLOW_AUTO
+    profile: str = DEFAULT_PROFILE
     web_daily_limit: int = DEFAULT_WEB_DAILY_LIMIT
 
     @property
@@ -405,6 +427,7 @@ class Settings:
             brain=resolve_brain(env.get("DANEEL_BRAIN")),
             mode=prefs.mode,
             workflow_auto=prefs.workflow_auto,
+            profile=prefs.profile,
             web_daily_limit=int(
                 env.get("DANEEL_WEB_DAILY_LIMIT", str(DEFAULT_WEB_DAILY_LIMIT))
             ),
@@ -421,6 +444,7 @@ class Settings:
         brain: str | None = None,
         mode: str | None = None,
         workflow_auto: bool | None = None,
+        profile: str | None = None,
     ) -> Settings:
         """Return a copy with CLI values overriding the environment."""
         return Settings(
@@ -442,5 +466,6 @@ class Settings:
             workflow_auto=(
                 self.workflow_auto if workflow_auto is None else workflow_auto
             ),
+            profile=profile.strip() if profile and profile.strip() else self.profile,
             web_daily_limit=self.web_daily_limit,
         )

@@ -187,6 +187,7 @@ async def run_code_review(argument: str, brain: OpencodeBrain) -> ReviewResult:
         directory=str(brain.workspace),
         config=brain.workflow_settings(),
         offline=brain.offline,
+        mcp_servers={"daneel": brain.mcp_bridge} if brain.mcp_bridge else None,
     )
     started = time.monotonic()
     try:
@@ -205,5 +206,5 @@ async def run_code_review(argument: str, brain: OpencodeBrain) -> ReviewResult:
             scope.duration = max(time.monotonic() - started, 0.001)
             scope.cost = sum(costs)
             return ReviewResult(scope=scope, verdict=verdict)
-    except Exception as exc:  # noqa: BLE001 - surfaced to the UI as a notification
+    except Exception as exc:
         raise ReviewError("review_failed", detail=str(exc)) from exc

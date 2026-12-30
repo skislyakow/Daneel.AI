@@ -4,7 +4,7 @@
 
 ## 🎯 Целевая архитектура (v2)
 
-Принято решение ADR-0002: OpenCode становится рантаймом агента, Daneel остаётся оболочкой (TUI/CLI, локализация, история, поиск/экспорт) и политикой выбора модели. Доменные действия реализуются как MCP-инструменты по мере необходимости; тестовые фичи (погода, ASCII-панели, панели файлов) удаляются. План работ, карта тикетов и критерии готовности — в `.scratch/opencode-brain/spec.md` и `.scratch/opencode-brain/map.md`; пробелы SDK — в `docs/opencode-py-gaps.md`. Ниже описано legacy-ядро (`--brain legacy`), которое сохраняется для отката.
+Принято решение ADR-0002: OpenCode становится рантаймом агента, Daneel остаётся оболочкой (TUI/CLI, локализация, история, поиск/экспорт) и политикой выбора модели. Доменные действия реализуются как MCP-инструменты через in-process `MCPToolBridge`; тестовые фичи раннего MVP удалены. План работ, карта тикетов и критерии готовности — в `.scratch/opencode-brain/spec.md` и `.scratch/opencode-brain/map.md`; пробелы SDK — в `docs/opencode-py-gaps.md`. Ниже описано legacy-ядро (`--brain legacy`), которое сохраняется для отката.
 
 ## 🗺️ Текущая схема (MVP, legacy)
 `Пользователь` ➔ `daneel/tui.py (Textual: ввод, вывод, команды /lang и /reply)` ➔ `daneel/core.py (история + httpx-поток + цикл tool_calls)` ➔ `Ollama /api/chat` ➔ `Потоковый ответ в TUI`. Строки интерфейса и язык ответов задаёт `daneel/i18n.py`, настройки окружения — `daneel/config.py`, операции — `daneel/tools/`.
@@ -25,9 +25,11 @@
 * `daneel/model_policy.py` — цепочка бесплатных веб-моделей, кулдаун провайдеров и локальный fallback.
 * `daneel/workflow.py` — оркестрация `AsyncDevWorkflow` (Planner → Coder → Reviewer) из `opencode-py>=1.8.0`; запускается командой `/workflow <задача>` в opencode-режиме, результаты этапов рендерятся в TUI отдельными бордер-панелями и сохраняются в SQLite.
 * `daneel/review.py` — сборка git/GitLab MR diff и ревью через `AsyncCodeReviewer` (`opencode.workflows`); команда `/review`, панель вердикта и сохранение результата в SQLite.
-* `daneel/mcp_tools.py`, `daneel/mcp_stdio.py` — stdio MCP-сервер с доменными инструментами для OpenCode.
+* `daneel/mcp_tools.py` — единый in-process `MCPToolBridge` (доменные, файловые и плагин-инструменты), подключается через `mcp_servers=`; `daneel/mcp_stdio.py` — опциональный stdio-мост для внешнего запуска.
 * `daneel/core.py` — ядро: `OllamaClient` (потоковый `/api/chat`), `Conversation` (история) и цикл вызова инструментов.
-* `daneel/agents/` — профили агентов (`Agent`), `DaneelRouter`, инструменты `Daneel_Worker_Home` и `Daneel_Worker_Corp`; `opencode_agents.py` — определения нативных агентов OpenCode (`general`, `home`, `corp`), зеркально вынесенные в `.opencode/agents/*.md`.
+* `daneel/agents/` — профили агентов (`Agent`), `DaneelRouter`, инструменты `Daneel_Worker_Home` и `Daneel_Worker_Corp`; `opencode_agents.py` — совместимая обёртка над загрузчиком профилей.
+* `daneel/profiles.py`, `daneel/profiles_data/*.md` — Zero-Footprint профили (`general`, `home`, `corp`, `python-backend`) из ресурсов пакета с переопределением из `~/.daneel/profiles/`; передаются в `Opencode(config=...)` без создания `.opencode/` в `DANEEL_WORKSPACE`.
+* `daneel/plugins.py` — пользовательские Python-плагины из `~/.daneel/plugins/*.py` (`@daneel_tool`),_hot-reload по mtime и команде `/plugins reload`.
 * `daneel/clipboard.py` — чтение системного буфера с фолбэком на внутренний буфер приложения.
 * `daneel/commands.py` — реестр слеш-команд и их аргументов; используется всплывающей палитрой.
 * `daneel/storage.py` — SQLite-хранилище сессий: таблицы `sessions`, `messages` и `notes`, внешний ключ, индекс по порядку сообщений и FTS5-индекс текста сообщений.

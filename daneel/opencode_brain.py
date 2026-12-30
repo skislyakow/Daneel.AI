@@ -21,14 +21,15 @@ from opencode import (
 )
 
 from . import config
-from .agents.opencode_agents import AGENT_DEFINITIONS, DEFAULT_AGENT, agent_config
+from .config import AgentMode, resolve_mode
 from .core import Message, OllamaError, TextChunk, ToolResultEvent
+from .i18n import DEFAULT_REPLY_LANGUAGE, build_system_prompt
+from .model_policy import FAILURE_KINDS, ModelCandidate, ModelPolicy, _as_dict
+from .profiles import DEFAULT_PROFILE, load_profiles, profile_config, resolve_profile
+
 PermissionDecision = Literal["once", "always", "reject"]
 PermissionCallback = Callable[[str, dict[str, Any]], Any]
 PERMISSION_DECISIONS = frozenset({"once", "always", "reject"})
-from .config import AgentMode, resolve_mode
-from .i18n import DEFAULT_REPLY_LANGUAGE, build_system_prompt
-from .model_policy import FAILURE_KINDS, ModelCandidate, ModelPolicy, _as_dict
 
 # Build allows every action; Plan asks for mutating actions so the UI can
 # reject them immediately with a chat notice instead of a blocking prompt.
@@ -102,6 +103,7 @@ def opencode_settings(
     mcp_command: list[str] | None = None,
     ask_actions: tuple[str, ...] = ("shell", "bash", "write", "edit", "patch"),
     include_agents: bool = True,
+    profile: str = DEFAULT_PROFILE,
 ) -> dict[str, Any]:
     """Build the OpenCode server config with explicit ask-permissions."""
     ollama: dict[str, Any] = {
@@ -121,7 +123,7 @@ def opencode_settings(
             for action in ask_actions
         ]
     if include_agents:
-        settings.update(agent_config())
+        settings.update(profile_config(profile))
     if mcp_command:
         settings["mcp"] = {
             "servers": {
@@ -142,9 +144,14 @@ def _default_factory(
     ollama_base_url: str,
     mcp_servers: dict[str, MCPToolBridge] | None = None,
     mcp_command: list[str] | None = None,
+    profile: str = DEFAULT_PROFILE,
 ) -> OpencodeFactory:
-    """Build the SDK entry point with updates disabled by default."""
-    settings = opencode_settings(ollama_base_url, mcp_command)
+    """Build the SDK entry point with in-process MCP bridges and profiles."""
+    settings = opencode_settings(
+        ollama_base_url,
+        None if mcp_servers else mcp_command,
+        profile=profile,
+    )
 
     def factory() -> AsyncOpencode:
         return AsyncOpencode(
@@ -192,6 +199,8 @@ class OpencodeBrain:
         mode: AgentMode | str = config.DEFAULT_MODE,
         mcp_servers: dict[str, MCPToolBridge] | None = None,
         mcp_command: list[str] | None = None,
+        mcp_bridge: MCPToolBridge | None = None,
+        profile: str | None = None,
         opencode_factory: OpencodeFactory | None = None,
     ) -> None:
         self.model = model or config.DEFAULT_MODEL
@@ -208,19 +217,25 @@ class OpencodeBrain:
         self.offline = offline
         self.ollama_base_url = ollama_base_url or config.DEFAULT_BASE_URL
         self.mcp_command = mcp_command
+        self.mcp_bridge = mcp_bridge
         self.mode: AgentMode = resolve_mode(mode)
         self._custom_permissions = permissions
         self.permissions = dict(permissions or PERMISSIONS_BY_MODE[self.mode])
         self.policy = policy or ModelPolicy(local_model=config.DEFAULT_MODEL)
         self.confirm = confirm
-        self.agent: str = DEFAULT_AGENT
+        self.default_profile: str = resolve_profile(profile)
+        self.agent: str = self.default_profile
         self._session_agent: str = ""
+        bridges = dict(mcp_servers or {})
+        if mcp_bridge is not None:
+            bridges.setdefault("daneel", mcp_bridge)
         self._factory = opencode_factory or _default_factory(
             self.workspace,
             offline,
             ollama_base_url or config.DEFAULT_BASE_URL,
-            mcp_servers,
-            mcp_command,
+            bridges or None,
+            None if bridges else mcp_command,
+            self.default_profile,
         )
         self._ai: AsyncOpencode | None = None
         self._session: Any = None
@@ -243,11 +258,20 @@ class OpencodeBrain:
             include_agents=False,
         )
 
+    def set_profile(self, name: str) -> str:
+        """Select the default agent profile without writing anything to workspace."""
+        self.default_profile = resolve_profile(name)
+        self.agent = self.default_profile
+        self.last_agent = self.default_profile
+        return self.default_profile
+
     def set_agent(self, name: str) -> str:
         """Select the OpenCode agent role without changing the active model."""
-        if name in AGENT_DEFINITIONS:
-            self.agent = name
-            self.last_agent = name
+        profiles = load_profiles()
+        chosen = self.default_profile if name == "general" else name
+        if chosen in profiles:
+            self.agent = chosen
+            self.last_agent = chosen
         return self.agent
 
     def set_mode(self, mode: AgentMode | str) -> AgentMode:

@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Sequence
 
 from .core import Message
 
@@ -180,7 +180,7 @@ class SessionStore:
                 "VALUES (?, ?, ?, ?, ?)",
                 (title, now, now, model, reply_mode),
             )
-        return int(cursor.lastrowid)
+        return int(cursor.lastrowid or 0)
 
     def append_messages(
         self,
@@ -379,7 +379,7 @@ class SessionStore:
                 "VALUES (?, ?, ?, ?)",
                 (title, content, now, now),
             )
-        return Note(int(cursor.lastrowid), title, content, now, now)
+        return Note(int(cursor.lastrowid or 0), title, content, now, now)
 
     def list_notes(self, limit: int = 20) -> list[Note]:
         """Return recent notes, newest first."""

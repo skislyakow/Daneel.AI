@@ -155,6 +155,7 @@ def test_preferences_round_trip(tmp_path: Path) -> None:
         "auto_route": False,
         "mode": "build",
         "workflow_auto": False,
+        "profile": "general",
     }
     assert PreferencesStore.load(path).preferences == Preferences(
         ui_language="ru",

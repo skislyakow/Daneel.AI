@@ -89,7 +89,9 @@ async def test_run_dev_workflow_forwards_task_directory_and_stage_hook(
             return sample_result()
 
     class FakeOpencode:
-        def __init__(self, *, directory: Any, config: Any, offline: bool) -> None:
+        def __init__(
+            self, *, directory: Any, config: Any, offline: bool, mcp_servers: Any = None
+        ) -> None:
             captured["directory_arg"] = directory
             captured["server_config"] = config
 
