@@ -1,4 +1,4 @@
-Status: ready-for-human
+Status: resolved
 Type: task
 
 # 18 — Global Memory, heartbeat-демон и Telegram-шлюз
@@ -17,4 +17,5 @@ Type: task
 
 ## Проверка
 
-`uv run pytest -q` → 243 passed (новые `tests/test_memory.py`, `test_daemon.py`, `test_telegram.py` + тесты MCP/TUI); `ruff` и `mypy` чистые. Awaiting user eye-check.
+`uv run pytest -q` → 243 passed (новые `tests/test_memory.py`, `test_daemon.py`, `test_telegram.py` + тесты MCP/TUI); `ruff` и `mypy` чистые.
+- 2026-12-30 — пользователь попросил влить без глаз-чека: «не хочу пока глаз чек, вливай в main». Тикет `resolved`, ветка влита fast-forward.
