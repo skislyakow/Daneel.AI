@@ -100,7 +100,6 @@ def _ollama_models(base_url: str) -> dict[str, dict[str, Any]]:
 
 def opencode_settings(
     ollama_base_url: str,
-    mcp_command: list[str] | None = None,
     ask_actions: tuple[str, ...] = ("shell", "bash", "write", "edit", "patch"),
     include_agents: bool = True,
     profile: str = DEFAULT_PROFILE,
@@ -124,17 +123,6 @@ def opencode_settings(
         ]
     if include_agents:
         settings.update(profile_config(profile))
-    if mcp_command:
-        settings["mcp"] = {
-            "servers": {
-                "daneel": {
-                    "type": "local",
-                    "command": mcp_command,
-                    "protocol": "legacy",
-                    "codemode": False,
-                }
-            }
-        }
     return settings
 
 
@@ -143,15 +131,10 @@ def _default_factory(
     offline: bool,
     ollama_base_url: str,
     mcp_servers: dict[str, MCPToolBridge] | None = None,
-    mcp_command: list[str] | None = None,
     profile: str = DEFAULT_PROFILE,
 ) -> OpencodeFactory:
     """Build the SDK entry point with in-process MCP bridges and profiles."""
-    settings = opencode_settings(
-        ollama_base_url,
-        None if mcp_servers else mcp_command,
-        profile=profile,
-    )
+    settings = opencode_settings(ollama_base_url, profile=profile)
 
     def factory() -> AsyncOpencode:
         return AsyncOpencode(
@@ -198,7 +181,6 @@ class OpencodeBrain:
         confirm: PermissionCallback | None = None,
         mode: AgentMode | str = config.DEFAULT_MODE,
         mcp_servers: dict[str, MCPToolBridge] | None = None,
-        mcp_command: list[str] | None = None,
         mcp_bridge: MCPToolBridge | None = None,
         profile: str | None = None,
         opencode_factory: OpencodeFactory | None = None,
@@ -216,7 +198,6 @@ class OpencodeBrain:
         self.workspace = workspace or Path.cwd()
         self.offline = offline
         self.ollama_base_url = ollama_base_url or config.DEFAULT_BASE_URL
-        self.mcp_command = mcp_command
         self.mcp_bridge = mcp_bridge
         self.mode: AgentMode = resolve_mode(mode)
         self._custom_permissions = permissions
@@ -234,7 +215,6 @@ class OpencodeBrain:
             offline,
             ollama_base_url or config.DEFAULT_BASE_URL,
             bridges or None,
-            None if bridges else mcp_command,
             self.default_profile,
         )
         self._ai: AsyncOpencode | None = None
@@ -253,7 +233,6 @@ class OpencodeBrain:
         """Server config for workflow sessions without global ask-permission races."""
         return opencode_settings(
             self.ollama_base_url,
-            self.mcp_command,
             ask_actions=(),
             include_agents=False,
         )

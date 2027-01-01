@@ -28,13 +28,7 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
     "en": {
         "footer_hints": "/ commands · tab mode · ctrl+p workflow · enter send · shift+enter newline · ctrl+t language",
         "palette_hints": "↑↓ move · enter select · esc close",
-        "welcome": (
-            "🤖 [bold cyan]Daneel.AI[/] — local agent, running offline.\n"
-            "[dim]Type a message and press Enter. Ctrl+L clears the chat, "
-            "Ctrl+T switches the interface language, Ctrl+C exits.[/]"
-        ),
         "prompt_placeholder": "Message... (Enter to send)",
-        "thinking": "Thinking",
         "thinking_elapsed": "{spinner} Thinking · {model} · {duration}",
         "thinking_summary": "● Thought · {model} · {duration}",
         "workflow_thinking": "{spinner} Thinking · {phase} · {model} · {duration}",
@@ -50,7 +44,6 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "workflow_auto_binding": "Workflow",
         "workflow_auto_label": "Workflow",
         "workflow_requires_opencode": "Workflow requires --brain opencode.",
-        "workflow_started": "Workflow started: {task}",
         "workflow_done": "Workflow finished · approved: {approved} · iterations: {iterations}",
         "workflow_failed": "Workflow failed: {detail}",
         "workflow_phase_planning": "Planner",
@@ -69,7 +62,6 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "workflow_review_issues": "Issues:",
         "help_review": "review git diff or GitLab Merge Request",
         "help_profile": "choose default agent profile",
-        "usage_profile": "Usage: /profile <name>",
         "profile_changed": "Profile: {name}",
         "profile_unknown": "Unknown profile: {name}",
         "help_plugins": "reload user Python plugins",
@@ -139,7 +131,6 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "copied": "Copied to clipboard.",
         "nothing_selected": "Nothing selected.",
         "confirm_title": "Tool call",
-        "mode_status": "{mode} · {model} · {duration} · {tps}",
         "mode_build": "Build",
         "mode_plan": "Plan",
         "mode_changed": "Mode: {mode}",
@@ -159,7 +150,6 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "unknown_command": "Unknown command: {command}. Type / for the list.",
         "usage_lang": "Usage: /lang en|ru",
         "usage_reply": "Usage: /reply auto|en|ru",
-        "usage_theme": "Usage: /theme <name> (or /theme to list)",
         "usage_model": "Usage: /model <name>",
         "usage_think": "Usage: /think on|off",
         "usage_router": "Usage: /router auto|manual",
@@ -173,8 +163,6 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "theme_list": "Themes: {themes}",
         "theme_unknown": "Unknown theme: {theme}",
         "sessions_empty": "No saved sessions.",
-        "sessions_header": "Sessions:",
-        "sessions_more": "…and {count} more",
         "session_loaded": "Loaded session #{id}.",
         "session_not_found": "Session #{id} not found.",
         "session_new": "New session started.",
@@ -211,13 +199,7 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
     "ru": {
         "footer_hints": "/ команды · tab режим · ctrl+p воркфлоу · enter отправить · shift+enter новая строка · ctrl+t язык",
         "palette_hints": "↑↓ выбор · enter применить · esc закрыть",
-        "welcome": (
-            "🤖 [bold cyan]Daneel.AI[/] — локальный агент, работает офлайн.\n"
-            "[dim]Введите сообщение и нажмите Enter. Ctrl+L/Д очищает диалог, "
-            "Ctrl+T/Е переключает язык интерфейса, Ctrl+C/С — выход.[/]"
-        ),
         "prompt_placeholder": "Сообщение... (Enter — отправить)",
-        "thinking": "Думаю",
         "thinking_elapsed": "{spinner} Думаю · {model} · {duration}",
         "thinking_summary": "● Думал · {model} · {duration}",
         "workflow_thinking": "{spinner} Думаю · {phase} · {model} · {duration}",
@@ -233,7 +215,6 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "workflow_auto_binding": "Воркфлоу",
         "workflow_auto_label": "Workflow",
         "workflow_requires_opencode": "Воркфлоу требует --brain opencode.",
-        "workflow_started": "Воркфлоу запущен: {task}",
         "workflow_done": "Воркфлоу завершён · одобрено: {approved} · итераций: {iterations}",
         "workflow_failed": "Ошибка воркфлоу: {detail}",
         "workflow_phase_planning": "Planner",
@@ -252,7 +233,6 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "workflow_review_issues": "Замечания:",
         "help_review": "ревью git diff или GitLab Merge Request",
         "help_profile": "выбрать профиль агента по умолчанию",
-        "usage_profile": "Использование: /profile <имя>",
         "profile_changed": "Профиль: {name}",
         "profile_unknown": "Неизвестный профиль: {name}",
         "help_plugins": "перезагрузить пользовательские Python-плагины",
@@ -325,7 +305,6 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "copied": "Скопировано в буфер обмена.",
         "nothing_selected": "Ничего не выделено.",
         "confirm_title": "Вызов инструмента",
-        "mode_status": "{mode} · {model} · {duration} · {tps}",
         "mode_build": "Build",
         "mode_plan": "Plan",
         "mode_changed": "Режим: {mode}",
@@ -345,7 +324,6 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "unknown_command": "Неизвестная команда: {command}. Введите / для списка.",
         "usage_lang": "Использование: /lang en|ru",
         "usage_reply": "Использование: /reply auto|en|ru",
-        "usage_theme": "Использование: /theme <имя> (или /theme для списка)",
         "usage_model": "Использование: /model <имя>",
         "usage_think": "Использование: /think вкл|выкл",
         "usage_router": "Использование: /router авто|вручную",
@@ -359,8 +337,6 @@ STRINGS: Final[dict[UILanguage, dict[str, str]]] = {
         "theme_list": "Темы: {themes}",
         "theme_unknown": "Неизвестная тема: {theme}",
         "sessions_empty": "Сохранённых сессий нет.",
-        "sessions_header": "Сессии:",
-        "sessions_more": "…и ещё {count}",
         "session_loaded": "Загружена сессия #{id}.",
         "session_not_found": "Сессия #{id} не найдена.",
         "session_new": "Начата новая сессия.",
