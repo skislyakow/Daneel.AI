@@ -11,6 +11,7 @@ from typing import Any
 
 from opencode import MCPToolBridge
 
+from .config import default_home_dir
 from .mcp_tools import register_plugin_tools
 
 TOOL_ATTRIBUTE = "__daneel_tool__"
@@ -47,7 +48,7 @@ def daneel_tool(
 def default_plugin_dir() -> Path:
     """Return the user plugin directory (override via DANEEL_PLUGIN_DIR)."""
     override = os.environ.get("DANEEL_PLUGIN_DIR")
-    return Path(override).expanduser() if override else Path.home() / ".daneel" / "plugins"
+    return Path(override).expanduser() if override else default_home_dir() / "plugins"
 
 
 class PluginManager:

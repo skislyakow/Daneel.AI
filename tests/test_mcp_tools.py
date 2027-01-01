@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from daneel.mcp_tools import _run_sync, build_domain_bridge
+from daneel.memory import MemoryStore
 from daneel.storage import SessionStore
 
 
@@ -107,6 +108,24 @@ def test_bridge_repairs_cp1251_mojibake_in_note_arguments(tmp_path: Path) -> Non
     assert _call(bridge, "list_notes", {}) == (
         "#1 Проверка MCP в TUI — Купить каптоприл."
     )
+    store.close()
+
+
+def test_bridge_memory_tools_save_search_and_forget(tmp_path: Path) -> None:
+    store = SessionStore(tmp_path / "sessions.sqlite3")
+    memory = MemoryStore(tmp_path / "home")
+    bridge = build_domain_bridge(store, tmp_path, memory=memory)
+
+    assert "Memory #1 saved" in _call(
+        bridge,
+        "memory_save",
+        {"content": "Use SQLite FTS5 for memory", "tags": ["architecture"]},
+    )
+    assert "Use SQLite FTS5" in _call(bridge, "memory_search", {"query": "FTS5"})
+    assert "FTS5" in (tmp_path / "home" / "MEMORY.md").read_text(encoding="utf-8")
+    assert "Forgot 1 memory entries" in _call(bridge, "memory_forget", {"query_or_id": "1"})
+    assert _call(bridge, "memory_search", {"query": "FTS5"}) == "No memories found."
+    memory.close()
     store.close()
 
 

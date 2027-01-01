@@ -25,6 +25,8 @@
 * `daneel/model_policy.py` — цепочка бесплатных веб-моделей, кулдаун провайдеров и локальный fallback.
 * `daneel/workflow.py` — оркестрация `AsyncDevWorkflow` (Planner → Coder → Reviewer) из `opencode-py>=1.8.0`; запускается командой `/workflow <задача>` в opencode-режиме, результаты этапов рендерятся в TUI отдельными бордер-панелями и сохраняются в SQLite.
 * `daneel/review.py` — сборка git/GitLab MR diff и ревью через `AsyncCodeReviewer` (`opencode.workflows`); команда `/review`, панель вердикта и сохранение результата в SQLite.
+* `daneel/memory.py` — сквозная память между проектами: `~/.daneel/MEMORY.md` + `~/.daneel/memory.sqlite3` (FTS5), MCP-инструменты `memory_save`/`memory_search`/`memory_forget`, команда `/memory`.
+* `daneel/daemon.py`, `daneel/telegram.py` — фоновый read-only heartbeat (`daneel daemon`, `~/.daneel/tasks.toml`) и изолированный Telegram-шлюз (`daneel telegram`, whitelist `DANEEL_TELEGRAM_ALLOWED_USERS`).
 * `daneel/mcp_tools.py` — единый in-process `MCPToolBridge` (доменные, файловые и плагин-инструменты), подключается через `mcp_servers=`.
 * `daneel/core.py` — ядро: `OllamaClient` (потоковый `/api/chat`), `Conversation` (история) и цикл вызова инструментов.
 * `daneel/agents/` — профили агентов (`Agent`), `DaneelRouter`, инструменты `Daneel_Worker_Home` и `Daneel_Worker_Corp`; `opencode_agents.py` — совместимая обёртка над загрузчиком профилей.

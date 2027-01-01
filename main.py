@@ -30,6 +30,7 @@ from daneel.i18n import (
     t,
 )
 from daneel.mcp_tools import build_domain_bridge
+from daneel.memory import MemoryStore
 from daneel.plugins import PluginManager
 from daneel.profiles import resolve_profile
 from daneel.storage import SessionStore
@@ -134,6 +135,21 @@ def main() -> None:
         help="agent mode: unrestricted Build or read-only Plan (overrides DANEEL_MODE)",
     )
     parser.add_argument(
+        "--daemon",
+        action="store_true",
+        help="run the read-only heartbeat daemon",
+    )
+    parser.add_argument(
+        "--daemon-once",
+        action="store_true",
+        help="run due heartbeat tasks once and exit",
+    )
+    parser.add_argument(
+        "--telegram",
+        action="store_true",
+        help="run the allowlist-only Telegram gateway",
+    )
+    parser.add_argument(
         "--profile",
         default=None,
         help="default agent profile (overrides DANEEL_PROFILE)",
@@ -209,7 +225,24 @@ def main() -> None:
     if remember:
         preferences.update(**remember)
 
+    if args.daemon or args.daemon_once:
+        from daneel.daemon import Daemon
+
+        daemon = Daemon(settings.home_dir)
+        asyncio.run(daemon.run_forever() if args.daemon else daemon.run_once())
+        return
+
+    if args.telegram:
+        from daneel.telegram import TelegramGateway
+
+        gateway = TelegramGateway(
+            settings.telegram_token, set(settings.telegram_allowed_users)
+        )
+        asyncio.run(gateway.run_forever())
+        return
+
     store = SessionStore(settings.session_db)
+    memory = MemoryStore(settings.home_dir)
     tools = [
         *create_home_tools(store),
         *create_corp_tools(settings.workspace),
@@ -230,6 +263,7 @@ def main() -> None:
             settings.workspace,
             enable_write_tools=settings.enable_write_tools,
             plugin_tools=plugin_manager.collect_tools(),
+            memory=memory,
         )
         client: OllamaClient | OpencodeBrain = OpencodeBrain(
             model=settings.model,
@@ -279,6 +313,7 @@ def main() -> None:
             workflow_auto=settings.workflow_auto,
             profile=settings.profile,
             plugin_manager=plugin_manager,
+            memory=memory,
         ).run()
 
 

@@ -37,6 +37,9 @@ DEFAULT_PROFILE = "general"
 DEFAULT_WEB_DAILY_LIMIT = 50
 DB_FILENAME = "sessions.sqlite3"
 PREFERENCES_FILENAME = "settings.json"
+MEMORY_FILENAME = "MEMORY.md"
+GLOBAL_DB_FILENAME = "memory.sqlite3"
+TASKS_FILENAME = "tasks.toml"
 
 TRUE_VALUES = {"1", "true", "yes", "on"}
 
@@ -44,6 +47,11 @@ TRUE_VALUES = {"1", "true", "yes", "on"}
 def default_db_path() -> Path:
     """Return the platform-specific location of the session database."""
     return Path(user_data_dir("daneel", appauthor="Daneel.AI")) / DB_FILENAME
+
+
+def default_home_dir() -> Path:
+    """Return ~/.daneel (or DANEEL_HOME) for global memory, profiles and plugins."""
+    return Path(os.environ.get("DANEEL_HOME", "~/.daneel")).expanduser()
 
 
 def default_user_config_dir() -> Path:
@@ -383,6 +391,9 @@ class Settings:
     workflow_auto: bool = DEFAULT_WORKFLOW_AUTO
     profile: str = DEFAULT_PROFILE
     web_daily_limit: int = DEFAULT_WEB_DAILY_LIMIT
+    home_dir: Path = field(default_factory=default_home_dir)
+    telegram_token: str = ""
+    telegram_allowed_users: frozenset[int] = frozenset()
 
     @property
     def model(self) -> str:
@@ -431,6 +442,13 @@ class Settings:
             web_daily_limit=int(
                 env.get("DANEEL_WEB_DAILY_LIMIT", str(DEFAULT_WEB_DAILY_LIMIT))
             ),
+            home_dir=Path(env.get("DANEEL_HOME", str(default_home_dir()))).expanduser(),
+            telegram_token=env.get("DANEEL_TELEGRAM_TOKEN", "").strip(),
+            telegram_allowed_users=frozenset(
+                int(part.strip())
+                for part in env.get("DANEEL_TELEGRAM_ALLOWED_USERS", "").split(",")
+                if part.strip().isdigit()
+            ),
         )
 
     def with_overrides(
@@ -468,4 +486,7 @@ class Settings:
             ),
             profile=profile.strip() if profile and profile.strip() else self.profile,
             web_daily_limit=self.web_daily_limit,
+            home_dir=self.home_dir,
+            telegram_token=self.telegram_token,
+            telegram_allowed_users=self.telegram_allowed_users,
         )

@@ -2043,3 +2043,41 @@ async def test_plugins_reload_registers_tools(
         await pilot.pause()
         assert "hello_v2" in manager.collect_tools()
         assert "hello_plugin" not in manager.collect_tools()
+
+
+async def test_memory_command_list_search_and_forget(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from daneel.memory import MemoryStore
+
+    memory = MemoryStore(tmp_path / "home")
+    memory.save("Prefer local-first tools", tags=["preference"])
+    memory.save("OpenCode is the default runtime", tags=["architecture"])
+    brain = OpencodeBrain(model="qwen3.5:4b", opencode_factory=lambda: None)
+    app = DaneelApp(Conversation(brain), memory=memory)
+    notices = capture_notifications(monkeypatch, app)
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"/memory list")
+        await pilot.press("enter")
+        await pilot.pause()
+        panels = list(app.query(".memory-panel"))
+        assert len(panels) == 1
+        assert "Prefer local-first tools" in str(panels[0].content)
+
+        await pilot.press("ctrl+u")
+        await pilot.press(*"/memory search OpenCode")
+        await pilot.press("enter")
+        await pilot.pause()
+        panels = list(app.query(".memory-panel"))
+        assert len(panels) == 2
+        assert "OpenCode is the default runtime" in str(panels[1].content)
+
+        await pilot.press("ctrl+u")
+        await pilot.press(*"/memory forget 1")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert any("Forgot 1" in text or "Удалено записей: 1" in text for text in notices)
+        assert len(memory.list()) == 1
+
+    memory.close()

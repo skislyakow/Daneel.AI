@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import time
 from collections import Counter
@@ -46,6 +47,7 @@ from .i18n import (
     t,
 )
 from .mcp_tools import build_domain_bridge
+from .memory import MemoryEntry, MemoryStore
 from .opencode_brain import OpencodeBrain
 from .plugins import PluginManager
 from .profiles import (
@@ -225,6 +227,15 @@ def review_panel(result: ReviewResult, language: UILanguage) -> Static:
                     style="dim",
                 )
     return Static(body, classes="workflow-panel workflow-review review-panel")
+
+
+def memory_panel(entries: list[MemoryEntry], source: str, language: UILanguage) -> Static:
+    """Build the bordered panel displaying global memory entries."""
+    body = Text()
+    body.append(t(language, "memory_title", source=source) + "\n", style="bold")
+    for entry in entries:
+        body.append(entry.as_text() + "\n")
+    return Static(body, classes="workflow-panel memory-panel")
 
 
 def safe_export_name(title: str, session_id: int) -> str:
@@ -598,6 +609,7 @@ class DaneelApp(App[None]):
         workflow_auto: bool = False,
         profile: str = DEFAULT_PROFILE,
         plugin_manager: PluginManager | None = None,
+        memory: MemoryStore | None = None,
     ) -> None:
         super().__init__()
         self.conversation = conversation
@@ -625,6 +637,7 @@ class DaneelApp(App[None]):
         self.workflow_auto = workflow_auto
         self.profile = resolve_profile(profile)
         self.plugin_manager = plugin_manager
+        self.memory = memory or MemoryStore()
         self._started_at = time.monotonic()
         self._output_tokens = 0
         self._answer_seconds = 0.0
@@ -1429,6 +1442,8 @@ class DaneelApp(App[None]):
                 self._set_profile(argument)
             else:
                 await self.show_menu("profile")
+        elif name == "memory":
+            await self._run_memory(raw_argument.strip())
         elif name == "plugins":
             if argument != "reload":
                 self._toast(t(self.lang, "usage_plugins"), severity="warning")
@@ -1751,6 +1766,51 @@ class DaneelApp(App[None]):
             else:
                 self._toast(t(self.lang, "latest_ready"))
             prompt.focus()
+
+    async def _run_memory(self, argument: str) -> None:
+        """Show, search, forget or open global long-term memory."""
+        parts = argument.split(maxsplit=1)
+        action = parts[0].lower() if parts else "list"
+        payload = parts[1].strip() if len(parts) > 1 else ""
+        log = self.query_one("#log", VerticalScroll)
+
+        if action == "list" and not payload:
+            entries = self.memory.list(limit=50)
+            if not entries:
+                self._toast(t(self.lang, "memory_empty"), severity="warning")
+                return
+            await log.mount(memory_panel(entries, "list", self.lang))
+        elif action in ("search", "find"):
+            if not payload:
+                self._toast(t(self.lang, "usage_memory"), severity="warning")
+                return
+            entries = self.memory.search(payload, limit=10)
+            if not entries:
+                self._toast(t(self.lang, "memory_not_found"), severity="warning")
+                return
+            await log.mount(memory_panel(entries, f"search: {payload}", self.lang))
+        elif action in ("forget", "delete"):
+            if not payload:
+                self._toast(t(self.lang, "usage_memory"), severity="warning")
+                return
+            removed = self.memory.forget(payload)
+            self._toast(t(self.lang, "memory_forgot", count=removed))
+        elif action == "edit":
+            path = self.memory.sync_markdown()
+            opener = getattr(os, "startfile", None)
+            if callable(opener):
+                try:
+                    opener(path)
+                except OSError:
+                    self._toast(t(self.lang, "memory_edit_path", path=path))
+                else:
+                    self._toast(t(self.lang, "memory_edit_opened"))
+            else:
+                self._toast(t(self.lang, "memory_edit_path", path=path))
+        else:
+            self._toast(t(self.lang, "usage_memory"), severity="warning")
+        if self._follow_output:
+            log.scroll_end(animate=False)
 
     async def _run_review(self, argument: str) -> None:
         """Run a git/GitLab code review and render the verdict panel."""

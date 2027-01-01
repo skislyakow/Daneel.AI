@@ -9,7 +9,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from .config import default_user_config_dir
+from .config import default_home_dir
 
 DEFAULT_PROFILE = "general"
 PROFILE_SUFFIXES = frozenset({".md", ".yaml", ".yml", ".toml"})
@@ -44,7 +44,7 @@ class Profile:
 def user_profiles_dir() -> Path:
     """Return the directory for user-defined profile overrides."""
     override = os.environ.get("DANEEL_PROFILES_DIR")
-    return Path(override).expanduser() if override else default_user_config_dir() / "profiles"
+    return Path(override).expanduser() if override else default_home_dir() / "profiles"
 
 
 def _parse_frontmatter(text: str) -> tuple[dict[str, Any], str]:
