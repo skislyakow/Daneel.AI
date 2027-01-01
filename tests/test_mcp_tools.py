@@ -93,6 +93,23 @@ def test_bridge_preserves_cyrillic(tmp_path: Path) -> None:
     store.close()
 
 
+def test_bridge_repairs_cp1251_mojibake_in_note_arguments(tmp_path: Path) -> None:
+    store = SessionStore(tmp_path / "sessions.sqlite3")
+    bridge = build_domain_bridge(store, tmp_path)
+    _call(
+        bridge,
+        "add_note",
+        {
+            "title": "РџСЂРѕРІРµСЂРєР° MCP РІ TUI",
+            "content": "РљСѓРїРёС‚СЊ РєР°РїС‚РѕРїСЂРёР».",
+        },
+    )
+    assert _call(bridge, "list_notes", {}) == (
+        "#1 Проверка MCP в TUI — Купить каптоприл."
+    )
+    store.close()
+
+
 def test_bridge_tool_respects_workspace_boundary(tmp_path: Path) -> None:
     store = SessionStore(tmp_path / "sessions.sqlite3")
     bridge = build_domain_bridge(store, tmp_path)

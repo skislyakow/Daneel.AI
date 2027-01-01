@@ -10,6 +10,7 @@ from opencode import MCPToolBridge
 
 from .agents.corp import create_corp_tools
 from .agents.home import create_home_tools
+from .encoding import repair_arguments
 from .storage import SessionStore
 from .tools import FunctionTool
 from .tools.filesystem import create_filesystem_tools, create_write_tools
@@ -26,15 +27,24 @@ def _run_sync(coro: Any) -> str:
     raise RuntimeError(f"MCP tool must be synchronous: {coro}")
 
 
+def _clean_arguments(handler: Callable[..., Any]) -> Callable[..., Any]:
+    """Wrap a tool handler so incoming UTF-8/cp1251 mojibake is repaired."""
+
+    def wrapped(**arguments: Any) -> Any:
+        return handler(**repair_arguments(arguments))
+
+    return wrapped
+
+
 def register_tool(bridge: MCPToolBridge, tool: FunctionTool) -> None:
     """Register a FunctionTool as an MCP tool with its original JSON schema."""
 
-    def handler(**arguments: object) -> str:
-        return _run_sync(tool.run(arguments))
+    def handler(**arguments: Any) -> str:
+        return _run_sync(tool.run(dict(arguments)))
 
     bridge.add_tool(
         tool.name,
-        handler,
+        _clean_arguments(handler),
         description=tool.description,
         input_schema=tool.parameters,
     )
@@ -45,7 +55,11 @@ def register_plugin_tools(
 ) -> None:
     """Register plugin callables with the bridge, replacing same-named entries."""
     for name, handler in tools.items():
-        bridge.add_tool(name, handler, description=f"Plugin tool: {name}")
+        bridge.add_tool(
+            name,
+            _clean_arguments(handler),
+            description=f"Plugin tool: {name}",
+        )
 
 
 def build_domain_bridge(
