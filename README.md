@@ -36,7 +36,7 @@
    uv run daneel --brain legacy
    ```
 
-In the TUI: type into the multiline input (it grows with the content), **Enter** sends the whole message, **Shift+Enter** inserts a newline. **Tab** toggles `Build`/`Plan`, **Ctrl+P** toggles automatic workflow routing, **Ctrl+L** clears the chat, **Ctrl+T** switches the interface language, **Ctrl+C** exits. Under the Russian keyboard layout the same physical keys work as **Ctrl+Д**, **Ctrl+Е** and **Ctrl+С**. Typing `/` opens a two-column command palette filtered as you type; **Up/Down** navigate and **Enter** (or a click) applies the command or opens its argument palette; **Escape** closes it. Local commands: `/lang en|ru`, `/reply auto|en|ru`, `/theme <name>`, `/model <name>`, `/think on|off`, `/router auto|manual`, `/mode build|plan`, `/profile <name>`, `/workflow <task>|auto|off`, `/review [uncommitted|staged|base <branch>|<mr_url>]`, `/memory [list|search <query>|edit|forget <id>]`, `/plugins reload`, `/sessions`, `/find <query>`, `/export [id]`, `/new`, `/latest`, `/tools`, `/status`, `/clear`, `/copy [all|last]`. Direct forms like `/lang ru` work too. `/tools` lists tools from the in-process MCP bridge and their mode; `/status` shows settings, profile, mode and workspace. While the agent works, an animated counter (`◌ Thinking · <model> · 2s` / `◌ Думаю · <model> · 2с`) and the active workflow phase appear in the chat; the bottom status line shows `path`, `Model`, duration, `tok/s`, agent and the `Workflow` indicator when auto-routing is on.
+In the TUI: type into the multiline input (it grows with the content), **Enter** sends the whole message, **Shift+Enter** inserts a newline. **Tab** toggles `Build`/`Plan`, **Ctrl+P** toggles automatic workflow routing, **Ctrl+L** clears the chat, **Ctrl+T** switches the interface language, **Ctrl+C** exits. Under the Russian keyboard layout the same physical keys work as **Ctrl+Д**, **Ctrl+Е** and **Ctrl+С**. Typing `/` opens a two-column command palette filtered as you type; **Up/Down** navigate and **Enter** (or a click) applies the command or opens its argument palette; **Escape** closes it. Local commands: `/lang en|ru`, `/reply auto|en|ru`, `/theme <name>`, `/model <name>`, `/think on|off`, `/router auto|manual`, `/mode build|plan`, `/profile <name>`, `/recommend [coding|general|reasoning]`, `/workflow <task>|auto|off`, `/review [uncommitted|staged|base <branch>|<mr_url>]`, `/memory [list|search <query>|edit|forget <id>]`, `/plugins reload`, `/sessions`, `/find <query>`, `/export [id]`, `/new`, `/latest`, `/tools`, `/status`, `/clear`, `/copy [all|last]`. Direct forms like `/lang ru` work too. `/tools` lists tools from the in-process MCP bridge and their mode; `/status` shows settings, profile, mode and workspace. While the agent works, an animated counter (`◌ Thinking · <model> · 2s` / `◌ Думаю · <model> · 2с`) and the active workflow phase appear in the chat; the bottom status line shows `path`, `Model`, duration, `tok/s`, agent and the `Workflow` indicator when auto-routing is on.
 
 ## 🖼️ Screenshots
 
@@ -81,6 +81,7 @@ Settings are read from environment variables; CLI flags take precedence. A local
 | `OLLAMA_BASE_URL` | Ollama API address | `http://localhost:11434` |
 | `DANEEL_MODEL` | Selected model name | `qwen3.5:4b` |
 | `DANEEL_HOME` | Global home for memory, profiles and plugins | `~/.daneel` |
+| `DANEEL_LLMFIT_BIN` | Path to the `llmfit` binary (otherwise looked up in `PATH`) | unset |
 | `DANEEL_PROFILE` | Default agent profile | `general` |
 | `DANEEL_WORKFLOW_AUTO` | Route every chat message through `/workflow` (`1`/`0`) | `0` |
 | `DANEEL_WEB_DAILY_LIMIT` | Daily web-provider request budget | `50` |
@@ -107,7 +108,7 @@ Interface language, reply mode, theme, model, mode (`Build`/`Plan`), `workflow_a
 
 ## ⚡ Model choice and speed
 
-In `opencode` mode the model never switches by chat-routing rules and is remembered across restarts (saved `/model` outranks `.env` defaults). When a web model is selected, free web providers fail over automatically (`DANEEL_WEB_DAILY_LIMIT` caps daily web requests) and local Ollama is the final fallback; see `docs/free-model-sources.md`. `/model` opens a palette of models from `/api/model`, and `/think on|off` toggles reasoning.
+In `opencode` mode the model never switches by chat-routing rules and is remembered across restarts (saved `/model` outranks `.env` defaults). When a web model is selected, free web providers fail over automatically (`DANEEL_WEB_DAILY_LIMIT` caps daily web requests) and local Ollama is the final fallback; see `docs/free-model-sources.md`. `/model` opens a palette of models from `/api/model`, and `/think on|off` toggles reasoning. With [llmfit](https://github.com/AlexsJones/llmfit) installed, `/recommend [coding|general|reasoning]` shows a bordered table of local models suited to your CPU/RAM/GPU (fit, memory, estimated tok/s, `ollama pull ...`), and choosing a local model with `Marginal`/`Too Tight` fit in `/model` produces a non-blocking warning toast. The agent can call the read-only MCP tool `hardware_recommend_models` for the same diagnostics. If `llmfit` is absent, `/recommend` prints install hints (`winget install --exact --id AlexsJones.llmfit`, `brew install llmfit`, `uv tool install llmfit`) and no external call is made.
 
 In `--brain legacy` mode, requests are sent with `think: false`, 4096-token context, 512-token output cap, temperature 0.4 and `keep_alive: 30m`. The cheap heuristic router sends short simple messages to `qwen2.5:1.5b` and tool/code/long requests to `qwen3.5:4b` (tool calls always use the heavy model). `/router auto|manual` controls that legacy behavior.
 
@@ -185,7 +186,7 @@ The database path comes from `DANEEL_SESSION_DB` or the platform-specific user d
 
 ## 🧰 Tools
 
-Domain tools (notes, logs, documents, email drafts), workspace-bounded filesystem tools (`DANEEL_ENABLE_FS_TOOLS`, `DANEEL_ENABLE_WRITE_TOOLS`), global memory tools and user plugins are exposed through one in-process `MCPToolBridge` attached via `mcp_servers=`. All bundled tools run **without a confirmation dialog**; the legacy registry still supports `requires_confirmation=True`. `memory_save` / `memory_search` / `memory_forget` are always available, and `draft_email` writes Markdown drafts into `workspace/drafts/` without overwriting.
+Domain tools (notes, logs, documents, email drafts), workspace-bounded filesystem tools (`DANEEL_ENABLE_FS_TOOLS`, `DANEEL_ENABLE_WRITE_TOOLS`), global memory tools and user plugins are exposed through one in-process `MCPToolBridge` attached via `mcp_servers=`. All bundled tools run **without a confirmation dialog**; the legacy registry still supports `requires_confirmation=True`. `memory_save` / `memory_search` / `memory_forget` are always available, `hardware_recommend_models` exposes read-only `llmfit` diagnostics when installed, and `draft_email` writes Markdown drafts into `workspace/drafts/` without overwriting.
 
 ## 📋 Copying chat
 
@@ -196,7 +197,8 @@ Right-click selected text in the chat log to copy just that fragment; right-clic
 * `main.py` — entry point: `--cli`, `--brain`, `--profile`, `--workflow-auto`, `--daemon`, `--telegram`.
 * `daneel/core.py`, `daneel/router.py` — legacy Ollama core, conversation history and heuristic model router.
 * `daneel/opencode_brain.py`, `daneel/model_policy.py` — `AsyncOpencode` adapter, Build/Plan modes, web-provider failover, cost and quota accounting.
-* `daneel/mcp_tools.py`, `daneel/encoding.py` — single `MCPToolBridge` registry, domain/filesystem/memory/plugin tools, cp1251 mojibake repair.
+* `daneel/mcp_tools.py`, `daneel/encoding.py` — single `MCPToolBridge` registry, domain/filesystem/memory/plugin/hardware tools, cp1251 mojibake repair.
+* `daneel/hardware.py` — async `llmfit` adapter (`recommend`, `check_model`, `doctor`), `/recommend` panel and `/model` fit warnings.
 * `daneel/profiles.py`, `daneel/profiles_data/`, `daneel/plugins.py` — Zero-Footprint profiles and hot-reload `@daneel_tool` plugins.
 * `daneel/workflow.py`, `daneel/review.py` — `StreamingDevWorkflow` (Planner → Coder → Reviewer) and `AsyncCodeReviewer` with git/GitLab diffs.
 * `daneel/memory.py` — `MEMORY.md` + FTS5 SQLite global memory.

@@ -11,6 +11,7 @@ from opencode import MCPToolBridge
 from .agents.corp import create_corp_tools
 from .agents.home import create_home_tools
 from .encoding import repair_arguments
+from .hardware import INSTALL_HINTS, HardwareAdvisor
 from .memory import MemoryStore
 from .storage import SessionStore
 from .tools import FunctionTool
@@ -139,6 +140,47 @@ def create_memory_tools(memory: MemoryStore, workspace: Path) -> list[FunctionTo
     ]
 
 
+def create_hardware_tools(
+    advisor: HardwareAdvisor | None = None,
+) -> list[FunctionTool]:
+    """Expose read-only llmfit hardware recommendations to the agent."""
+
+    async def hardware_recommend_models(arguments: dict[str, Any]) -> str:
+        active = advisor or HardwareAdvisor()
+        if not active.available:
+            return f"llmfit is not installed. Install: {INSTALL_HINTS}"
+        use_case = str(arguments.get("use_case") or "coding").strip()
+        result = await active.recommend(use_case, limit=8)
+        if result is None:
+            return "llmfit did not return a valid report."
+        system = result.system
+        vram = f"{system.vram_gb:g} GB VRAM" if system.vram_gb is not None else ""
+        lines = [
+            f"Hardware: {system.cpu or 'CPU'} · {system.ram_gb:g} GB RAM · "
+            f"{system.gpu or 'GPU'} {vram} ({system.backend})",
+            f"Use case: {use_case}",
+        ]
+        for model in result.models:
+            lines.append(
+                f"{model.name} | {model.fit} | {model.memory_required_gb:.1f} GB | "
+                f"{model.estimated_tps:.1f} tok/s | ollama pull {model.pull_tag}"
+            )
+        return "\n".join(lines) if result.models else "No recommendations available."
+
+    return [
+        FunctionTool(
+            name="hardware_recommend_models",
+            description="Summarize local hardware and recommend fitting Ollama models via llmfit.",
+            parameters={
+                "type": "object",
+                "properties": {"use_case": {"type": "string"}},
+            },
+            runner=hardware_recommend_models,
+            requires_confirmation=False,
+        )
+    ]
+
+
 def build_domain_bridge(
     store: SessionStore,
     workspace: Path,
@@ -146,6 +188,7 @@ def build_domain_bridge(
     enable_write_tools: bool = False,
     plugin_tools: dict[str, Callable[..., Any]] | None = None,
     memory: MemoryStore | None = None,
+    hardware: HardwareAdvisor | None = None,
 ) -> MCPToolBridge:
     """Build the in-process MCP bridge with workspace-bounded and memory tools."""
     bridge = MCPToolBridge(
@@ -159,6 +202,7 @@ def build_domain_bridge(
         *create_corp_tools(workspace),
         *create_filesystem_tools(workspace),
         *create_memory_tools(memory_store, workspace),
+        *create_hardware_tools(hardware),
     ]
     if enable_write_tools:
         tools.extend(create_write_tools(workspace))

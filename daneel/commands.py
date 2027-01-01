@@ -90,6 +90,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("workflow", "<task>", "help_workflow"),
     Command("review", "[uncommitted|staged|base <branch>|<mr_url>]", "help_review", "review"),
     Command("profile", "<name>", "help_profile", "profile"),
+    Command("recommend", "[coding|general|reasoning]", "help_recommend"),
     Command("memory", "[search <query>|list|edit|forget <id>]", "help_memory"),
     Command(
         "plugins",

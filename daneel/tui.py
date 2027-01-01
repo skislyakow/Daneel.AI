@@ -35,6 +35,7 @@ from .core import (
     ToolResultEvent,
 )
 from .core import Message as ChatMessage
+from .hardware import INSTALL_HINTS, HardwareAdvisor, Recommendation
 from .i18n import (
     STRINGS,
     ReplyLanguage,
@@ -236,6 +237,41 @@ def memory_panel(entries: list[MemoryEntry], source: str, language: UILanguage) 
     for entry in entries:
         body.append(entry.as_text() + "\n")
     return Static(body, classes="workflow-panel memory-panel")
+
+
+def recommend_panel(result: Recommendation, use_case: str, language: UILanguage) -> Static:
+    """Build the bordered hardware recommendation table."""
+    system = result.system
+    vram = f"{system.vram_gb:g} GB VRAM" if system.vram_gb is not None else ""
+    body = Text()
+    body.append(t(language, "recommend_title", use_case=use_case) + "\n", style="bold")
+    body.append(
+        t(
+            language,
+            "recommend_system",
+            cpu=system.cpu or "CPU",
+            ram=f"{system.ram_gb:g}",
+            gpu=system.gpu or "GPU",
+            vram=vram,
+        )
+        + "\n",
+        style="dim",
+    )
+    body.append(t(language, "recommend_header") + "\n", style="bold")
+    for model in result.models:
+        body.append(
+            t(
+                language,
+                "recommend_row",
+                name=model.name,
+                fit=model.fit,
+                memory=model.memory_required_gb,
+                tps=model.estimated_tps,
+                pull=model.pull_tag,
+            )
+            + "\n"
+        )
+    return Static(body, classes="workflow-panel recommend-panel")
 
 
 def safe_export_name(title: str, session_id: int) -> str:
@@ -1392,6 +1428,7 @@ class DaneelApp(App[None]):
                 self._remember(model=argument, auto_route=False)
                 self._render_status()
                 self._toast(t(self.lang, "model_changed", model=argument))
+                await self._warn_model_fit(argument)
         elif name == "think":
             enabled = resolve_think_argument(argument, self.lang)
             if enabled is None:
@@ -1444,6 +1481,8 @@ class DaneelApp(App[None]):
                 await self.show_menu("profile")
         elif name == "memory":
             await self._run_memory(raw_argument.strip())
+        elif name == "recommend":
+            await self._run_recommend(argument)
         elif name == "plugins":
             if argument != "reload":
                 self._toast(t(self.lang, "usage_plugins"), severity="warning")
@@ -1766,6 +1805,44 @@ class DaneelApp(App[None]):
             else:
                 self._toast(t(self.lang, "latest_ready"))
             prompt.focus()
+
+    async def _warn_model_fit(self, model_name: str) -> None:
+        """Warn about Marginal/Too Tight local models without blocking selection."""
+        if "/" in model_name and not model_name.startswith("ollama/"):
+            return
+        advisor = HardwareAdvisor()
+        if not advisor.available:
+            return
+        check = await advisor.check_model(model_name)
+        if check is not None and check.warning is not None:
+            self._toast(
+                t(self.lang, "model_fit_warning", detail=check.warning),
+                severity="warning",
+            )
+
+    async def _run_recommend(self, use_case: str) -> None:
+        """Show llmfit hardware recommendations in a bordered panel."""
+        case = use_case.strip().lower() or "coding"
+        if case not in {"coding", "general", "reasoning"}:
+            self._toast(t(self.lang, "usage_recommend"), severity="warning")
+            return
+        advisor = HardwareAdvisor()
+        log = self.query_one("#log", VerticalScroll)
+        if not advisor.available:
+            hint = t(self.lang, "recommend_not_installed", hints=INSTALL_HINTS)
+            await log.mount(Static(hint, classes="note"))
+            self._toast(hint, severity="warning")
+            return
+        result = await advisor.recommend(case, limit=8)
+        if result is None:
+            self._toast(t(self.lang, "recommend_failed"), severity="warning")
+            return
+        if not result.models:
+            self._toast(t(self.lang, "recommend_empty"), severity="warning")
+            return
+        await log.mount(recommend_panel(result, case, self.lang))
+        if self._follow_output:
+            log.scroll_end(animate=False)
 
     async def _run_memory(self, argument: str) -> None:
         """Show, search, forget or open global long-term memory."""
